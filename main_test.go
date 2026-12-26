@@ -15,8 +15,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/devantler-tech/kturbine/checks"
 )
 
 // bench is one engine with scripted agents, GitHub, claims and containers.
@@ -29,6 +27,8 @@ type bench struct {
 	model  string   // what the harness says has answered
 	writes []string // what GitHub was asked to change
 	deaf   int      // how often it will not say what became of a branch
+	// With this, a session works until it is cancelled, and says here that it began.
+	working chan struct{}
 }
 
 func (b *bench) path(name string) string { return filepath.Join(b.dir, name) }
@@ -53,10 +53,34 @@ func newBench(t *testing.T) *bench {
 			t.Fatalf("%v: %s", err, out)
 		}
 	}
-	agents := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	agents := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
 		b.mu.Lock()
-		b.asked++
+		working := b.working
+		if strings.Contains(string(raw), "CancelTask") {
+			b.working = nil
+		} else {
+			b.asked++
+		}
 		b.mu.Unlock()
+		if working != nil && strings.Contains(string(raw), "CancelTask") {
+			b.note("session-over")
+			_, _ = io.WriteString(w, `{"jsonrpc":"2.0","result":{"id":"s","status":{"state":"TASK_STATE_CANCELED"}}}`)
+			return
+		}
+		if working != nil {
+			task := `{"id":"s","status":{"state":"TASK_STATE_WORKING"}}`
+			if strings.Contains(string(raw), "SendMessage") {
+				task = `{"task":` + task + `}`
+			} else { // asked again, so the engine has noted the session
+				select {
+				case working <- struct{}{}:
+				default:
+				}
+			}
+			_, _ = io.WriteString(w, `{"jsonrpc":"2.0","result":`+task+`}`)
+			return
+		}
 		text, _ := json.Marshal("=== RESULT ===\ntitle: fix: count to two\nwhy: It stopped at one.\nwhat: It goes on.\n=== PATCH ===\ndiff --git a/count b/count\n--- a/count\n+++ b/count\n@@ -1 +1 @@\n-one\n+two\n=== END ===")
 		_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","result":{"task":{"id":"s","status":{"state":"TASK_STATE_COMPLETED"},"artifacts":[{"parts":[{"text":"[lane] the run starts on `+b.model+`\nI will look at the file."}]},{"parts":[{"text":%s}]}]}}}`, text)
 	}))
@@ -103,9 +127,17 @@ func (b *bench) start(t *testing.T, args ...string) (string, error) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	plans := map[string]checks.Plan{"o/r": {Image: "x@sha256:1", Fetch: "true", Check: "true", Limit: time.Minute}}
 	err = command(context.Background(), append([]string{"-config", b.file(t, "config", string(raw))}, args...), &out, plans)
 	return out.String(), err
+}
+
+// note adds a line to what the claim script writes, so their order can be read.
+func (b *bench) note(what string) {
+	file, err := os.OpenFile(b.path("claimed"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err == nil {
+		_, _ = file.WriteString(what + "\n")
+		_ = file.Close()
+	}
 }
 
 func (b *bench) read(name string) string {
