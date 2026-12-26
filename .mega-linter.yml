@@ -9,3 +9,5 @@ DISABLE_LINTERS:
 EXCLUDED_DIRECTORIES:
   - megalinter-reports
   - .jscpd
+# Recorded requests stay as they were recorded.
+JSON_PRETTIER_FILTER_REGEX_EXCLUDE: (/testdata/)
