@@ -12,8 +12,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  required-checks:
-    name: CI - Required Checks
+  test:
+    name: Test
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -50,4 +50,38 @@ jobs:
           AGENT_CLAIM: ${{ github.workspace }}/.monorepo/.claude/scripts/agent-claim.sh
           PR_BODY_CONTRACT: ${{ github.workspace }}/.monorepo/.claude/scripts/pr-body-contract.sh
           CHECK_IMAGE: golang@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1
-      - run: shellcheck kagent/*.sh
+      - run: shellcheck kagent/*.sh network/*.sh
+
+  # A cluster of its own on the runner, a made-up model and no key.
+  network:
+    name: A paid agent has only the meter
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: devantler-tech/.github/actions/setup-ksail-cli@3e04ae104ccb0415f51b2ee599cbef97b52304c8 # v27.1.0
+        with:
+          # renovate: datasource=github-releases depName=devantler-tech/ksail extractVersion=^v(?<version>.+)$
+          version: "7.225.77"
+      - run: network/test.sh
+
+  required-checks:
+    name: CI - Required Checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [test, network]
+    # Also after a failure: a skipped check would count as passed.
+    if: always()
+    permissions: {}
+    steps:
+      - run: test "$RESULTS" = "success success"
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}

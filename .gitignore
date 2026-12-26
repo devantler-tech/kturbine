@@ -1,3 +1,4 @@
 /kturbine
 megalinter-reports/
 .jscpd/
+/network/cluster/kubeconfig

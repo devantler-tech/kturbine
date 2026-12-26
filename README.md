@@ -31,6 +31,8 @@ repositories, scripts and agents, and other set-ups need changes in the code.
 - `draft`: commits exactly the checked tree through GitHub's API, reads it back, and opens a draft pull request.
 - `records`: every run's start and end, and later what became of its draft.
 - `main.go`: the program that joins the parts, and runs the meter when a lane costs money per call.
+- `network`: shows in a throwaway cluster that a paid agent reaches its model through the meter only. `rules.yaml` has the
+  network rules a paid lane needs.
 - `trial`: the whole engine with scripted providers and `go test` as the checks. It costs nothing.
 
 ## Use
@@ -70,8 +72,9 @@ that was running when the engine died counts at the most it could have cost. A p
 
 - The agent finds its model at `http://<engine>/lanes/<lane>`. It has no credential for the provider.
 - `paid.upstream` is an address that adds the credential and passes the call on. Only the engine may reach it.
-- **Network rules have to close every other way from the agent to a model.** The engine can't see one. It only notices an agent that never
-  used the meter at all, and then holds the task.
+- **Network rules have to close every other way from the agent to a model.** `network/rules.yaml` shows which ones, and a test
+  proves that they work there. The engine can't see a way that is left open. It only notices an agent that never used the meter at all,
+  and then holds the task.
 - The connection to the meter isn't encrypted, so it belongs inside the cluster.
 
 ## Checks in a cluster
