@@ -1,0 +1,13 @@
+# For the organisation's Validate Go Project workflow, which every pull request has to pass.
+APPLY_FIXES: none # it reports, and never rewrites a branch
+FLAVOR_SUGGESTIONS: false
+IGNORE_GITIGNORED_FILES: true
+LINTER_RULES_PATH: .
+DISABLE_LINTERS:
+  - ACTION_ZIZMOR # runs as a required check of its own, with access to GitHub's API
+  - GO_GOLANGCI_LINT # runs as a job of its own in the same workflow
+EXCLUDED_DIRECTORIES:
+  - megalinter-reports
+  - .jscpd
+# Recorded requests stay as they were recorded.
+JSON_PRETTIER_FILTER_REGEX_EXCLUDE: (/testdata/)
