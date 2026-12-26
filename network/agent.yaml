@@ -12,15 +12,30 @@ spec:
   activeDeadlineSeconds: 180
   template:
     metadata:
-      labels: {kturbine/paid: agent}
+      labels: { kturbine/paid: agent }
     spec:
       restartPolicy: Never
       automountServiceAccountToken: false
-      securityContext: {runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532, seccompProfile: {type: RuntimeDefault}}
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          seccompProfile: { type: RuntimeDefault },
+        }
       containers:
         - name: agent
           image: kturbine-network:local
           imagePullPolicy: Never
           args: [agent, WANTED]
-          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}, readOnlyRootFilesystem: true}
-          resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {cpu: 500m, memory: 128Mi}}
+          securityContext:
+            {
+              allowPrivilegeEscalation: false,
+              capabilities: { drop: [ALL] },
+              readOnlyRootFilesystem: true,
+            }
+          resources:
+            {
+              requests: { cpu: 10m, memory: 32Mi },
+              limits: { cpu: 500m, memory: 128Mi },
+            }

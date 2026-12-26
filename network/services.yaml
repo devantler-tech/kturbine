@@ -1,18 +1,18 @@
 # The Services come first: a Pod only gets the addresses of those that exist.
 apiVersion: v1
 kind: Namespace
-metadata: {name: paid-lane}
+metadata: { name: paid-lane }
 ---
 apiVersion: v1
 kind: Service
-metadata: {name: model, namespace: paid-lane}
+metadata: { name: model, namespace: paid-lane }
 spec:
-  selector: {kturbine/paid: model}
-  ports: [{port: 8092}]
+  selector: { kturbine/paid: model }
+  ports: [{ port: 8092 }]
 ---
 apiVersion: v1
 kind: Service
-metadata: {name: meter, namespace: paid-lane}
+metadata: { name: meter, namespace: paid-lane }
 spec:
-  selector: {kturbine/paid: engine}
-  ports: [{port: 8091}]
+  selector: { kturbine/paid: engine }
+  ports: [{ port: 8091 }]

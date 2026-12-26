@@ -11,22 +11,22 @@ trap '(cd cluster && ksail cluster delete --force --kubeconfig "$kubeconfig") ||
 k() { (cd cluster && ksail workload "$@" --kubeconfig "$kubeconfig" --context kind-kturbine-network); }
 
 server() { # name, whose label it has, and its port
-  sed -e "s/NAME/$1/" -e "s/paid: engine/paid: $2/" -e "s/NUMBER/$3/" server.yaml >"$out/$1.yaml"
-  k apply -f "$out/$1.yaml"
+	sed -e "s/NAME/$1/" -e "s/paid: engine/paid: $2/" -e "s/NUMBER/$3/" server.yaml >"$out/$1.yaml"
+	k apply -f "$out/$1.yaml"
 }
 
 agent() { # name, whose label it has, and the ways out that have to work
-  local name="$1" who="$2" state=''
-  sed -e "s/NAME/$name/" -e "s/paid: agent/paid: $who/" -e "s/WANTED/$3/" agent.yaml >"$out/$name.yaml"
-  k apply -f "$out/$name.yaml"
-  for _ in $(seq 100); do
-    state="$(k get job "$name" -n paid-lane -o 'jsonpath={.status.succeeded}/{.status.failed}')"
-    [ "$state" = / ] || break
-    sleep 2
-  done
-  echo "== $name ($state)"
-  k logs "job/$name" -n paid-lane | tail -n 6
-  [ "$state" = 1/ ]
+	local name="$1" who="$2" state=''
+	sed -e "s/NAME/$name/" -e "s/paid: agent/paid: $who/" -e "s/WANTED/$3/" agent.yaml >"$out/$name.yaml"
+	k apply -f "$out/$name.yaml"
+	for _ in $(seq 100); do
+		state="$(k get job "$name" -n paid-lane -o 'jsonpath={.status.succeeded}/{.status.failed}')"
+		[ "$state" = / ] || break
+		sleep 2
+	done
+	echo "== $name ($state)"
+	k logs "job/$name" -n paid-lane | tail -n 6
+	[ "$state" = 1/ ]
 }
 
 CGO_ENABLED=0 GOOS=linux go build -trimpath -o "$out/network" .
