@@ -4,9 +4,12 @@ metadata:
   name: model
   namespace: paid-lane
   labels: {kturbine/paid: model}
+  annotations:
+    checkov.io/skip1: CKV_K8S_43=test.sh builds this image, so it has no digest yet
+    checkov.io/skip2: CKV_K8S_15=the image is in no registry to pull from
 spec:
   automountServiceAccountToken: false
-  securityContext: {runAsNonRoot: true, runAsUser: 65532, seccompProfile: {type: RuntimeDefault}}
+  securityContext: {runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532, seccompProfile: {type: RuntimeDefault}}
   containers:
     - name: model
       image: kturbine-network:local
@@ -14,7 +17,9 @@ spec:
       args: [model]
       env: [{name: PORT, value: "8092"}]
       readinessProbe: {tcpSocket: {port: 8092}}
+      livenessProbe: {tcpSocket: {port: 8092}}
       securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}, readOnlyRootFilesystem: true}
+      resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {cpu: 500m, memory: 128Mi}}
       volumeMounts: [{name: tmp, mountPath: /tmp}]
   volumes: [{name: tmp, emptyDir: {}}]
 ---
@@ -24,9 +29,12 @@ metadata:
   name: meter
   namespace: paid-lane
   labels: {kturbine/paid: engine}
+  annotations:
+    checkov.io/skip1: CKV_K8S_43=test.sh builds this image, so it has no digest yet
+    checkov.io/skip2: CKV_K8S_15=the image is in no registry to pull from
 spec:
   automountServiceAccountToken: false
-  securityContext: {runAsNonRoot: true, runAsUser: 65532, seccompProfile: {type: RuntimeDefault}}
+  securityContext: {runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532, seccompProfile: {type: RuntimeDefault}}
   containers:
     - name: meter
       image: kturbine-network:local
@@ -34,6 +42,8 @@ spec:
       args: [meter]
       env: [{name: PORT, value: "8091"}]
       readinessProbe: {tcpSocket: {port: 8091}}
+      livenessProbe: {tcpSocket: {port: 8091}}
       securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}, readOnlyRootFilesystem: true}
+      resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {cpu: 500m, memory: 128Mi}}
       volumeMounts: [{name: tmp, mountPath: /tmp}]
   volumes: [{name: tmp, emptyDir: {}}]
