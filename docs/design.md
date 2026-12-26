@@ -80,6 +80,7 @@ Subscriptions come first, then paid calls up to the limit, then stop. There are 
 1. **Provider:** a workspace or project of the engine's own, with a hard limit and no top-up. A provider's limit can lag, so it is only the last line.
 2. **Engine:** a number of runs a day for subscription lanes, and the meter for API lanes, with limits per month, day and task.
    Only the meter may be able to reach the model for the engine's agents. Without that network rule it limits nothing.
+   The meter runs inside the engine, because one ledger may have only one writer.
 3. **Doubt means stop:** a missing price, ledger or stop switch, a clock set back, or a call dearer than its reservation.
 4. **Stop switch:** one setting stops new tasks and paid calls.
 
