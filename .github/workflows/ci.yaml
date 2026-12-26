@@ -50,7 +50,7 @@ jobs:
           AGENT_CLAIM: ${{ github.workspace }}/.monorepo/.claude/scripts/agent-claim.sh
           PR_BODY_CONTRACT: ${{ github.workspace }}/.monorepo/.claude/scripts/pr-body-contract.sh
           CHECK_IMAGE: golang@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1
-      - run: shellcheck kagent/*.sh network/*.sh
+      - run: shellcheck image/*.sh kagent/*.sh network/*.sh
 
   # A cluster of its own on the runner, a made-up model and no key.
   network:
@@ -73,15 +73,27 @@ jobs:
           version: "7.225.77"
       - run: network/test.sh
 
+  image:
+    name: The image builds and starts
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: image/build.sh kturbine:ci
+
   required-checks:
     name: CI - Required Checks
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [test, network]
+    needs: [test, network, image]
     # Also after a failure: a skipped check would count as passed.
     if: always()
     permissions: {}
     steps:
-      - run: test "$RESULTS" = "success success"
+      - run: test "$RESULTS" = "success success success"
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
