@@ -45,6 +45,7 @@ kturbine -config <settings> -task <task> -draft   # and opens the draft
 
 Without `-draft` it still starts the agent, uses up a run and takes the claim on GitHub for that time. The run counts as
 held. The `config` type in `main.go` describes the settings. A task is `{"id": "owner/repository#7", "type": "fix", "prompt": "..."}`.
+The agent is told the repository and the issue's number, but not the issue's text.
 While something of the last start is not over, it tries again every minute and starts nothing new. If you stop it, start
 it again within two hours, or the claim lapses.
 

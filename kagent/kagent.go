@@ -163,7 +163,8 @@ func (c *Client) Run(ctx context.Context, run string, step cascade.Step, task ca
 		return "", err
 	}
 
-	prompt := task.Prompt
+	// The patch is applied to the issue's repository, so the agent has to know it.
+	prompt := "This task is the GitHub issue " + task.ID + ".\n\n" + task.Prompt
 	if evidence != "" {
 		prompt += "\n\nAn earlier attempt failed these checks:\n" + evidence
 	}

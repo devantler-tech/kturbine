@@ -162,6 +162,11 @@ func TestTheWholeChain(t *testing.T) {
 	if err != nil || record.Outcome != cascade.Accepted || record.Pull != "o/r#5" || len(record.Attempts) != 2 {
 		t.Fatalf("%+v %v", record, err)
 	}
+	for _, prompt := range asked {
+		if !strings.HasPrefix(prompt, "This task is the GitHub issue o/r#7.\n\nCount to two.") {
+			t.Fatalf("an agent was not told its repository and issue: %q", prompt)
+		}
+	}
 	if len(asked) != 2 || !strings.Contains(asked[1], "no result block") {
 		t.Fatalf("the second agent was not told what went wrong: %q", asked)
 	}
