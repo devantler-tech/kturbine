@@ -1,4 +1,4 @@
-# NAME, WHO and WANTED are filled in by test.sh.
+# test.sh fills in NAME and WANTED, and the label of the Pod.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -12,9 +12,7 @@ spec:
   activeDeadlineSeconds: 180
   template:
     metadata:
-      labels: {kturbine/paid: WHO}
-      annotations:
-        checkov.io/skip1: CKV2_K8S_6=rules.yaml selects it once WHO is filled in
+      labels: {kturbine/paid: agent}
     spec:
       restartPolicy: Never
       automountServiceAccountToken: false
