@@ -39,6 +39,8 @@ func run(args []string) error {
 	case len(args) == 1 && args[0] == "meter":
 		return runMeter()
 	case len(args) > 1 && args[0] == "agent":
+		// Its Pod has the same health check as the others.
+		go func() { _ = serve(http.HandlerFunc(model)) }()
 		return agent(args[1:])
 	}
 	return errors.New("usage: network model | meter | agent <way out that has to work, or none>")
