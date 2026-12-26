@@ -209,7 +209,7 @@ func (g *GitHub) Publish(ctx context.Context, task cascade.Task, workspace strin
 		defer stop()
 		found, left := g.settle(ctx, w, workspace)
 		if found != nil {
-			left = found.is(w, found.HeadRefOid, body)
+			left = found.recovered(w, workspace, body)
 		}
 		if left != nil {
 			err = errors.Join(err, fmt.Errorf("branch %s may be left behind: %w", m.Branch, left))
@@ -323,23 +323,45 @@ func (p pull) is(w *work.Work, head, body string) error {
 	return nil
 }
 
+// recovered checks a draft that was found again against the commit the engine
+// noted before it asked for the draft. With another commit on it, it is no
+// longer only the work that was checked, and looking again will not change that.
+func (p pull) recovered(w *work.Work, workspace, body string) error {
+	m, err := noted(workspace)
+	if err != nil {
+		return err
+	}
+	if p.HeadRefOid != m.Commit {
+		return fmt.Errorf("pull request %d: %w", p.Number, errForeign)
+	}
+	return p.is(w, m.Commit, body)
+}
+
+func noted(workspace string) (mark, error) {
+	var m mark
+	raw, err := os.ReadFile(filepath.Join(workspace, markFile))
+	if err != nil {
+		return m, err
+	}
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return m, err
+	}
+	if m.Branch == "" {
+		return m, errors.New("the note about the branch does not name it")
+	}
+	return m, nil
+}
+
 // settle finds out what is left on GitHub of work that was perhaps published. It
 // returns the pull request made for it, whatever became of that one.
 // Without one it removes the branch, but only if nobody else's work is on it.
 func (g *GitHub) settle(ctx context.Context, w *work.Work, workspace string) (*pull, error) {
-	raw, err := os.ReadFile(filepath.Join(workspace, markFile))
+	m, err := noted(workspace)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil // it never got as far as GitHub
 	}
 	if err != nil {
 		return nil, err
-	}
-	var m mark
-	if err := json.Unmarshal(raw, &m); err != nil {
-		return nil, err
-	}
-	if m.Branch == "" {
-		return nil, errors.New("the note about the branch does not name it")
 	}
 	owner, name, _ := strings.Cut(w.Repo, "/")
 	var found struct {

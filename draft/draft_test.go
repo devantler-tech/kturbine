@@ -172,19 +172,21 @@ func TestPublish(t *testing.T) {
 		ok   bool
 		left bool // the branch stays, and the error says so
 	}{
-		"opened":                   {ok: true},
-		"its answer was lost":      {hub: hub{lose: "createPullRequest"}, ok: true},
-		"branch answer lost":       {hub: hub{lose: "createRef"}},
-		"commit answer lost":       {hub: hub{lose: "createCommitOnBranch"}},
-		"no branch":                {hub: hub{refuse: "createRef"}},
-		"no commit":                {hub: hub{refuse: "createCommitOnBranch"}},
-		"no draft":                 {hub: hub{refuse: "createPullRequest"}},
-		"other files than checked": {hub: hub{tree: "other"}},
-		"unsigned":                 {hub: hub{unsigned: true}},
-		"not a draft":              {hub: hub{notDraft: true}, left: true},
-		"GitHub is gone":           {hub: hub{down: true, lose: "createCommitOnBranch"}, left: true},
-		"somebody else's commit":   {hub: hub{foreign: true, refuse: "createPullRequest"}, left: true},
-		"taken in the meantime":    {hub: hub{look: looks("kagent/fix-1123", "codex/x-12")}},
+		"opened":                              {ok: true},
+		"its answer was lost":                 {hub: hub{lose: "createPullRequest"}, ok: true},
+		"branch answer lost":                  {hub: hub{lose: "createRef"}},
+		"commit answer lost":                  {hub: hub{lose: "createCommitOnBranch"}},
+		"no branch":                           {hub: hub{refuse: "createRef"}},
+		"no commit":                           {hub: hub{refuse: "createCommitOnBranch"}},
+		"no draft":                            {hub: hub{refuse: "createPullRequest"}},
+		"other files than checked":            {hub: hub{tree: "other"}},
+		"unsigned":                            {hub: hub{unsigned: true}},
+		"not a draft":                         {hub: hub{notDraft: true}, left: true},
+		"GitHub is gone":                      {hub: hub{down: true, lose: "createCommitOnBranch"}, left: true},
+		"somebody else's commit":              {hub: hub{foreign: true, refuse: "createPullRequest"}, left: true},
+		"a draft with somebody else's commit": {hub: hub{foreign: true}, left: true},
+		"the same, and its answer was lost":   {hub: hub{foreign: true, lose: "createPullRequest"}, left: true},
+		"taken in the meantime":               {hub: hub{look: looks("kagent/fix-1123", "codex/x-12")}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := &tc.hub

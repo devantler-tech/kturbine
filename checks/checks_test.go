@@ -60,7 +60,7 @@ func TestChecksInARealContainer(t *testing.T) {
 			Fetch: online + "; echo kept > $HOME/f", Check: "cat $HOME/f; ! " + online}},
 		"no rights and no secrets": {want: "1", have: "2", passed: true, plan: Plan{
 			Env:   map[string]string{"A": "b c"},
-			Check: `test "$(id -u)" != 0 && test "$A" = "b c" && ! touch /etc/x && ! env | grep -i "token\|secret\|GH_\|AUTH" && test ! -e /var/run/docker.sock && grep -q "CapEff:.0*$" /proc/self/status`}},
+			Check: `test "$(id -u)" != 0 && test "$A" = "b c" && ! touch /etc/x && ! touch /var/tmp/x && touch /tmp/x $HOME/x x && ! env | grep -i "token\|secret\|GH_\|AUTH" && test ! -e /var/run/docker.sock && grep -q "CapEff:.0*$" /proc/self/status`}},
 		"download failed": {want: "1", have: "2", plan: Plan{Fetch: "exit 1", Check: "true"}, err: "fetch"},
 		"no such program": {want: "1", have: "2", plan: Plan{Check: "nonsense-program"}, err: "to their end"},
 		"hangs":           {want: "1", have: "2", plan: Plan{Limit: 3 * time.Second, Check: `test "$(cat have)" = 1 || sleep 60`}, said: "did not end"},

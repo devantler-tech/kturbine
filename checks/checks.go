@@ -107,7 +107,7 @@ func (g *Gate) run(ctx context.Context, plan Plan, w *work.Work, tree string) (p
 	}
 	id := "kturbine-check-" + strings.ToLower(rand.Text())
 	args := []string{
-		"create", "--name", id, "--rm", "--network", "bridge", "--user", "65532:65532", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+		"create", "--name", id, "--rm", "--network", "bridge", "--user", "65532:65532", "--cap-drop", "ALL", "--read-only", "--security-opt", "no-new-privileges",
 		"--pids-limit", "2048", "--memory", g.Memory, "--memory-swap", g.Memory, "--cpus", g.CPUs, "--label", g.Label,
 		"--tmpfs", "/tmp:exec,mode=1777", "--tmpfs", "/home/check:exec,mode=1777", "--tmpfs", "/work:exec,mode=1777",
 		"--workdir", "/work", "--env", "HOME=/home/check",
