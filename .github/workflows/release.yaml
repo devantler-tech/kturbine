@@ -1,0 +1,17 @@
+# Makes the next version from the merged titles. Its tag then starts cd.yaml.
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  release:
+    permissions:
+      contents: write # the tag and the release
+      id-token: write # the identity that may create a release tag
+    uses: devantler-tech/.github/.github/workflows/create-release.yaml@e9f591b3848ba451a1d76012fef45397bd250e91 # v28.1.2
+    with:
+      disable-issue-side-effects: true
