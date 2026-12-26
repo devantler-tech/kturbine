@@ -29,6 +29,8 @@ type bench struct {
 	deaf   int      // how often it will not say what became of a branch
 	// With this, a session works until it is cancelled, and says here that it began.
 	working chan struct{}
+	// What a paid agent does with its model. A session that works on calls once.
+	call func()
 }
 
 func (b *bench) path(name string) string { return filepath.Join(b.dir, name) }
@@ -56,7 +58,11 @@ func newBench(t *testing.T) *bench {
 	agents := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		b.mu.Lock()
-		working := b.working
+		working, call := b.working, b.call
+		if working != nil && call != nil && strings.Contains(string(raw), "GetTask") {
+			b.call = nil
+			go call()
+		}
 		if strings.Contains(string(raw), "CancelTask") {
 			b.working = nil
 		} else {
@@ -80,6 +86,9 @@ func newBench(t *testing.T) *bench {
 			}
 			_, _ = io.WriteString(w, `{"jsonrpc":"2.0","result":`+task+`}`)
 			return
+		}
+		if call != nil {
+			call()
 		}
 		text, _ := json.Marshal("=== RESULT ===\ntitle: fix: count to two\nwhy: It stopped at one.\nwhat: It goes on.\n=== PATCH ===\ndiff --git a/count b/count\n--- a/count\n+++ b/count\n@@ -1 +1 @@\n-one\n+two\n=== END ===")
 		_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","result":{"task":{"id":"s","status":{"state":"TASK_STATE_COMPLETED"},"artifacts":[{"parts":[{"text":"[lane] the run starts on `+b.model+`\nI will look at the file."}]},{"parts":[{"text":%s}]}]}}}`, text)
@@ -341,6 +350,8 @@ func TestBadSettings(t *testing.T) {
 		"lanes.plan.runsPerDai": {1, "unknown field"},
 		"lanes.a/b":             {map[string]any{"agent": "x", "runsPerDay": 1, "runsPerTask": 1}, "plain name"},
 		"workflows.fix.steps":   {[]any{map[string]any{"lane": "other"}}, "no lane"},
+		"lanes.plan.paid":       {map[string]any{"model": "m"}, "needs the meter"},
+		"meter":                 {map[string]any{"listen": "127.0.0.1:0"}, "needs the meter"},
 		"lanes.plan.subAgents":  {"on", "can only be off"},
 		"workflows.fix":         {map[string]any{"steps": []any{map[string]any{"lane": "plan", "model": "claude-FABLE-5"}}}, "Fable"},
 	} {

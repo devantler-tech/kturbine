@@ -1,5 +1,5 @@
 // Command kturbine finishes what its last start left, and then works on one task.
-// It only uses subscription lanes; a lane that costs money per call needs the meter.
+// A lane that costs money per call reaches its model through the meter, which runs in here.
 package main
 
 import (
@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -25,6 +26,7 @@ import (
 	"github.com/devantler-tech/kturbine/claim"
 	"github.com/devantler-tech/kturbine/draft"
 	"github.com/devantler-tech/kturbine/kagent"
+	"github.com/devantler-tech/kturbine/meter"
 	"github.com/devantler-tech/kturbine/records"
 	"github.com/devantler-tech/kturbine/work"
 )
@@ -69,9 +71,23 @@ type config struct {
 			AtOnce int    `json:"atOnce"`
 		} `json:"cluster"`
 	} `json:"checks"`
+	// Meter is needed as soon as a lane costs money per call.
+	Meter *struct {
+		// Listen is where the paid agents find their model, at /lanes/<lane>. Nothing else
+		// may lead them to one: the network rules around them have to see to that.
+		Listen string  `json:"listen"`
+		Month  dollars `json:"month"`
+		Day    dollars `json:"day"`
+		Task   dollars `json:"task"`
+	} `json:"meter"`
 	MaxLines int `json:"maxLines"`
 	MaxFiles int `json:"maxFiles"`
 }
+
+// dollars are US dollars.
+type dollars float64
+
+func (d dollars) micro() budget.Micro { return budget.USD(float64(d)) }
 
 type lane struct {
 	Agent       string `json:"agent"` // namespace/name
@@ -79,6 +95,9 @@ type lane struct {
 	RunsPerTask int64  `json:"runsPerTask"`
 	// SubAgents is "off", or empty for a lane whose harness names their models too.
 	SubAgents string `json:"subAgents"`
+	// Paid is set for a lane whose calls cost money: its model, its prices, and the
+	// address behind the meter that adds the credential.
+	Paid *meter.Lane `json:"paid"`
 }
 
 func main() {
@@ -201,6 +220,18 @@ func (c *config) check() error {
 			return fmt.Errorf("lane %q: subAgents can only be off", name)
 		}
 	}
+	paid := c.paid()
+	if (len(paid) > 0) != (c.Meter != nil) {
+		return errors.New("a paid lane needs the meter, and the meter a paid lane")
+	}
+	if m := c.Meter; m != nil {
+		if m.Listen == "" || m.Task <= 0 || m.Day < m.Task || m.Month < m.Day {
+			return errors.New("meter needs listen, and limits above zero: task, then day, then month, none below the one before")
+		}
+		if _, err := meter.New(nil, paid, nil); err != nil {
+			return fmt.Errorf("meter: %w", err)
+		}
+	}
 	for kind, flow := range c.Workflows {
 		for _, step := range flow.Steps {
 			if _, exists := c.Lanes[step.Lane]; !exists {
@@ -212,12 +243,26 @@ func (c *config) check() error {
 			if strings.Contains(strings.ToLower(step.Model), "fable") {
 				return fmt.Errorf("workflow for %s: a Fable model may not run here", kind)
 			}
+			if p := c.Lanes[step.Lane].Paid; p != nil && p.Model != step.Model {
+				return fmt.Errorf("workflow for %s: lane %q pays for %s, not for %s", kind, step.Lane, p.Model, step.Model)
+			}
 			if kagent.Claude(step.Model) && c.Lanes[step.Lane].SubAgents != "off" {
 				return fmt.Errorf("workflow for %s: lane %q runs a Claude model, so it needs subAgents: off", kind, step.Lane)
 			}
 		}
 	}
 	return nil
+}
+
+// paid returns the lanes whose calls cost money.
+func (c *config) paid() map[string]meter.Lane {
+	paid := map[string]meter.Lane{}
+	for name, l := range c.Lanes {
+		if l.Paid != nil {
+			paid[name] = *l.Paid
+		}
+	}
+	return paid
 }
 
 func (c *config) path(name string) string { return filepath.Join(c.State, name) }
@@ -262,8 +307,11 @@ func (c *config) run(ctx context.Context, out io.Writer, plans map[string]checks
 		return err
 	}
 	defer shut(claims.Close)
-	// No lane here costs money per call, so the limits stay at zero.
-	ledger, err := budget.Open(c.path("money"), c.Stop, budget.Limits{}, time.Now)
+	limits := budget.Limits{} // without a paid lane they stay at zero
+	if m := c.Meter; m != nil {
+		limits = budget.Limits{Month: m.Month.micro(), Day: m.Day.micro(), Run: m.Task.micro()}
+	}
+	ledger, err := budget.Open(c.path("money"), c.Stop, limits, time.Now)
 	if err != nil {
 		return err
 	}
@@ -294,10 +342,25 @@ func (c *config) run(ctx context.Context, out io.Writer, plans map[string]checks
 		}
 		defer shut(stop)
 	}
+	openRun := func(lane, run string) (func() error, error) { return runs[lane].OpenRun(lane, run) }
+	if c.Meter != nil {
+		paid, stop, err := c.meter(ledger)
+		if err != nil {
+			return fmt.Errorf("meter: %w", err)
+		}
+		defer shut(stop)
+		openRun = func(lane, run string) (func() error, error) {
+			release, err := runs[lane].OpenRun(lane, run)
+			if err != nil || c.Lanes[lane].Paid == nil {
+				return release, err
+			}
+			return paid.OpenRun(lane, run)
+		}
+	}
 	client := &kagent.Client{
 		URL: c.Kagent.URL, HTTP: &http.Client{}, Headers: c.Kagent.Headers, Agents: agents, Alone: alone, Notes: c.path("notes"),
 		Poll: 5 * time.Second, Limit: time.Duration(c.SessionMinutes) * time.Minute, Grace: 2 * time.Minute,
-		Open:    func(lane, run string) (func() error, error) { return runs[lane].OpenRun(lane, run) },
+		Open:    openRun,
 		Allowed: ledger.Check, Collect: store.Collect, Free: claims.Free,
 	}
 	engine := cascade.Engine{
@@ -369,6 +432,22 @@ func (c *config) run(ctx context.Context, out io.Writer, plans map[string]checks
 	encoder := json.NewEncoder(out)
 	encoder.SetIndent("", "  ")
 	return errors.Join(err, encoder.Encode(record))
+}
+
+// meter lets the paid agents reach their models, and counts what they spend. It shares
+// the engine's ledger, so neither can start again without the other's numbers.
+func (c *config) meter(ledger *budget.Ledger) (*meter.Meter, func() error, error) {
+	m, err := meter.New(ledger, c.paid(), &http.Transport{Proxy: nil})
+	if err != nil {
+		return nil, nil, err
+	}
+	listener, err := net.Listen("tcp", c.Meter.Listen)
+	if err != nil {
+		return nil, nil, err
+	}
+	server := &http.Server{Handler: m, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 64 << 10}
+	go func() { _ = server.Serve(listener) }()
+	return m, server.Close, nil
 }
 
 // again is how long to wait before the next try.
