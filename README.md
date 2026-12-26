@@ -98,7 +98,7 @@ The image of a plan needs `sh`, `tar` and `curl`.
 ## Image
 
 `image/build.sh <name>` builds the image and starts it once without network or rights. It holds the engine, Git, the GitHub command line, and
-the claim and text scripts at one reviewed commit in `/scripts`.
+the claim and text scripts at one reviewed commit in `/scripts`, with their own terms.
 
 To publish a version, push a tag such as `v0.1.0` on a commit of `main`. `cd.yaml` then builds, pushes and signs
 `ghcr.io/devantler-tech/kturbine:0.1.0`, and checks the signature. A published image stays public.

@@ -11,9 +11,13 @@ RUN apk add --no-cache bash ca-certificates curl gawk git github-cli jq
 # The claim and text scripts, at one reviewed commit. A new commit needs new checksums.
 WORKDIR /scripts
 COPY image/scripts.sha256 ./
-RUN for f in agent-claim.sh pr-body-contract.sh markdown-structural-lines.awk pr-body-public-tlds.txt; do \
-      curl -fsSO "https://raw.githubusercontent.com/devantler-tech/monorepo/f2d589078662be51f2da674a20974aff18441a0f/.claude/scripts/$f" || exit 1; \
+ARG SOURCE=https://raw.githubusercontent.com/devantler-tech/monorepo/4381491a38806b19f29f19adfb3f8efb47c882b1
+RUN for f in LICENSE.md .claude/scripts/agent-claim.sh .claude/scripts/pr-body-contract.sh \
+      .claude/scripts/markdown-structural-lines.awk .claude/scripts/pr-body-public-tlds.txt; do \
+      curl -fsSO "$SOURCE/$f" || exit 1; \
     done && sha256sum -c scripts.sha256 && chmod 0755 ./*.sh
+COPY LICENSE /licenses/kturbine
+COPY --from=build /usr/local/go/LICENSE /licenses/go
 COPY --from=build /kturbine /usr/local/bin/kturbine
 WORKDIR /
 USER 65532:65532
