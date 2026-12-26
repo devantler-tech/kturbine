@@ -94,19 +94,19 @@ How the meter counts:
 
 The meter refuses what it does not know, and a refusal holds the task. So the agents need these settings:
 
-| Agent | Setting | Because |
-|---|---|---|
-| Codex | web search off, provider name not "OpenAI" | with that name it asks for a compaction the meter does not know |
-| Codex | sub-agents allowed, on the lane's model | recorded and admitted |
-| Claude Code | every model setting pinned to the lane's model, no PDFs | side calls to another model are refused |
+| Agent       | Setting                                                 | Because                                                         |
+|-------------|---------------------------------------------------------|-----------------------------------------------------------------|
+| Codex       | web search off, provider name not "OpenAI"              | with that name it asks for a compaction the meter does not know |
+| Codex       | sub-agents allowed, on the lane's model                 | recorded and admitted                                           |
+| Claude Code | every model setting pinned to the lane's model, no PDFs | side calls to another model are refused                         |
 
 ## Reuse or build
 
-| Need | Choice |
-|---|---|
-| Running agents, sandboxes, sign-ins | kagent |
-| Drafting, review, merging | the repositories' own rules and CI |
-| Choosing, judging, recording | the engine |
-| Stopping paid calls beforehand | the meter, needed only for API lanes |
+| Need                                | Choice                               |
+|-------------------------------------|--------------------------------------|
+| Running agents, sandboxes, sign-ins | kagent                               |
+| Drafting, review, merging           | the repositories' own rules and CI   |
+| Choosing, judging, recording        | the engine                           |
+| Stopping paid calls beforehand      | the meter, needed only for API lanes |
 
 If the cascade is not cheaper at the same acceptance rate after 30 tasks, it goes and a single model stays.

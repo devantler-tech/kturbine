@@ -1,0 +1,9 @@
+{
+  "threshold": 0,
+  "ignore": [
+    "**/.git/**",
+    "**/megalinter-reports/**",
+    "**/*_test.go",
+    "**/testdata/**"
+  ]
+}

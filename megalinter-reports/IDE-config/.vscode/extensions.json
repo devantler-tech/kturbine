@@ -1,0 +1,10 @@
+{
+    "recommendations": [
+        "streetsidesoftware.code-spell-checker",
+        "timonwong.shellcheck",
+        "ms-vscode.Go",
+        "foxundermoon.shell-format",
+        "esbenp.prettier-vscode",
+        "AquaSecurityOfficial.trivy-vulnerability-scanner"
+    ]
+}

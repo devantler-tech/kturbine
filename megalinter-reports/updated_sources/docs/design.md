@@ -1,0 +1,112 @@
+# Design
+
+## In short
+
+- KTurbine, called the engine below, is a small Go program above kagent. It chooses the workflow and the models for each task
+  and starts the matching kagent agent. A **lane** is one such agent with one fixed model and one way of paying.
+- **Subscriptions** do the work first, through the providers' own tools. They give the most for the money.
+- Calls that cost money per token go through the engine's own **meter**. It reserves the most a call can cost and refuses it if
+  that would cross a limit.
+- The checks of the repository decide if work is good, never a model's opinion.
+
+## Fixed points
+
+1. The engine only decides which models do a task and how. It does not decide which work matters.
+2. Review, green checks and drafts first stay as they are. The engine adds no gate and removes none.
+3. Learning only changes the choice of models and workflow, and only by a reviewed pull request.
+4. Each agent has one fixed model.
+
+## How a task runs
+
+Choosing happens once per task, above kagent. A router between an agent and a model sees single requests. It cannot see
+subscription lanes, which must use the providers' own tools, and it does not know whether the task succeeded.
+
+1. The engine takes a task that has checks a machine can run.
+2. It picks the reviewed workflow for that type of task:
+   - **Single:** one model. The default until results show something better.
+   - **Cascade:** a cheaper model, then a stronger one once if the checks fail, with the evidence.
+   - **Critique:** another provider's model reads the draft. Not built.
+3. It starts the kagent agent of that lane and waits.
+4. The agent only answers with a patch: it needs no right to write anywhere. The engine turns the patch into a Git tree, checks
+   that tree in a container without network or credentials, commits the same tree through GitHub's API, and opens a draft.
+5. A provider, budget, sign-in or checks failure **holds** the task. It never leads to a dearer model. The
+   meter remembers when it or the provider refused a call, because an agent that was refused can still
+   end as if it had finished.
+6. It records task type, workflow, models, cost, time and outcome.
+
+**The measure.** Among the workflows that reach the acceptance rate required for a task type, the best is the one with the lowest
+full cost per accepted result. Failed attempts, retries, reviews and later repairs count as cost. A result is accepted
+when its change is merged and not reverted or repaired within 7 days. The same is looked at again after 30 days. Without a required
+rate, "always use the cheapest model" would win while leaving work undone.
+
+## Nothing runs twice or unseen
+
+Two things keep a task from being worked on or paid for twice. The engine takes the same claim every other agent takes
+(`agent-claim`), and the money limit belongs to the task's ID, so it covers every later try too.
+
+A session may never run on unseen. The engine writes it down before kagent gets it. A lane stays closed until kagent has said that the
+lane's last session is over, also after a crash. Until then its meter is closed too, and the engine does not give the task back.
+kagent knows a message it has seen and starts nothing twice, as long as the engine keeps the same identity and the same agent.
+
+The shared claim lapses after two hours, so the engine renews it every 20 minutes, also after a crash, until it is given back. If the claim
+is lost, or 100 minutes pass without a renewal, the work ends and counts as held. Every renewal gives `agent-claim` a new commit,
+so the engine keeps one proof of its own and looks up the current commit when it gives the claim back. A claim that is gone counts as given back.
+
+A task always has a claim or a pull request. After taking the claim, the engine checks that no pull request exists. When the checks
+pass, it renews the claim, opens the draft, and only then gives the claim back. If one of these fails, the work is held. One gap stays: if
+the engine dies between a renewal and its note, it no longer knows its own claim. The task then waits until the claim lapses.
+
+**After a crash.** Finished work stays on disk until its record names the draft, with a note of the branch it was to be published on. Every
+run has its own branch name with a random part, noted before the branch is made, so whatever has that name comes from this run. At the next
+start the engine looks on GitHub for it: a draft that was opened gets its record, also if people have changed or closed it since.
+An empty branch or one with only that work is removed, and the run without an end is recorded as lost, with its cost.
+The order is: end old sessions, remove old check containers, settle the work, give old claims back, start. If one of these
+fails, the program tries again every minute and keeps renewing the claims, until it works or it is stopped.
+
+**The stop switch** stops new sessions, ends running ones and stops drafts. It does not stop the clean-up. If the engine died before it knew
+whether kagent got a message, the clean-up sends it again to learn the session, and cancels it.
+
+## What a pass does not show
+
+The checks run the tests that are there. An agent may not delete a test, add or change a Go module file, or touch anything whose
+name starts with a dot, because each of these can make checks pass without a sign. It can still weaken a test it changes, or add
+one that ends every test run at once, so review has to look at new and changed tests.
+
+## The budget
+
+Subscriptions come first, then paid calls up to the limit, then stop. There are four lines of defence:
+
+1. **Provider:** a workspace or project of the engine's own, with a hard limit and no top-up. A provider's limit can lag, so it is only the last line.
+2. **Engine:** a number of runs a day for subscription lanes, and the meter for API lanes, with limits per month, day and task.
+   Only the meter may be able to reach the model for the engine's agents. Without that network rule it limits nothing.
+3. **Doubt means stop:** a missing price, ledger or stop switch, a clock set back, or a call dearer than its reservation.
+4. **Stop switch:** one setting stops new tasks and paid calls.
+
+How the meter counts:
+
+- Every call has to fit at its worst case into what the task has left. So a limit is about what could be spent, not what is.
+- It counts one token per byte, which is far more than real, 36,000 tokens for each image to OpenAI, and the whole tool wherever a
+  request refers to one.
+- A call that broke off, or that the provider answered with a server error, stays charged in full, because neither provider promises that it is free.
+- An answer that reaches the lane's own output limit holds the task, even if the agent then goes on.
+- Claude Code's own summary of a long session starts a new conversation for the meter. A call that failed just before it, and was never repeated,
+  holds the task.
+
+The meter refuses what it does not know, and a refusal holds the task. So the agents need these settings:
+
+| Agent       | Setting                                                 | Because                                                         |
+|-------------|---------------------------------------------------------|-----------------------------------------------------------------|
+| Codex       | web search off, provider name not "OpenAI"              | with that name it asks for a compaction the meter does not know |
+| Codex       | sub-agents allowed, on the lane's model                 | recorded and admitted                                           |
+| Claude Code | every model setting pinned to the lane's model, no PDFs | side calls to another model are refused                         |
+
+## Reuse or build
+
+| Need                                | Choice                               |
+|-------------------------------------|--------------------------------------|
+| Running agents, sandboxes, sign-ins | kagent                               |
+| Drafting, review, merging           | the repositories' own rules and CI   |
+| Choosing, judging, recording        | the engine                           |
+| Stopping paid calls beforehand      | the meter, needed only for API lanes |
+
+If the cascade is not cheaper at the same acceptance rate after 30 tasks, it goes and a single model stays.

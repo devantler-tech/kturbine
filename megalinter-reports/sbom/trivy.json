@@ -1,0 +1,86 @@
+{
+    "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
+    "bomFormat": "CycloneDX",
+    "specVersion": "1.7",
+    "serialNumber": "urn:uuid:5b91c14c-3208-45d9-8405-d9a74da2cfb9",
+    "version": 1,
+    "metadata": {
+        "timestamp": "2026-12-26T16:45:12+00:00",
+        "tools": {
+            "components": [
+                {
+                    "type": "application",
+                    "manufacturer": {
+                        "name": "Aqua Security Software Ltd."
+                    },
+                    "group": "aquasecurity",
+                    "name": "trivy",
+                    "version": "0.76.1"
+                }
+            ]
+        },
+        "component": {
+            "bom-ref": "1bc91c83-ef9a-4bd1-9b5b-b87aa2594155",
+            "type": "application",
+            "name": ".",
+            "properties": [
+                {
+                    "name": "aquasecurity:trivy:SchemaVersion",
+                    "value": "2"
+                }
+            ]
+        }
+    },
+    "components": [
+        {
+            "bom-ref": "abf92824-8317-465e-866f-e3e3aa477745",
+            "type": "application",
+            "name": "go.mod",
+            "properties": [
+                {
+                    "name": "aquasecurity:trivy:Class",
+                    "value": "lang-pkgs"
+                },
+                {
+                    "name": "aquasecurity:trivy:Type",
+                    "value": "gomod"
+                }
+            ]
+        },
+        {
+            "bom-ref": "pkg:golang/github.com/devantler-tech/kturbine",
+            "type": "library",
+            "name": "github.com/devantler-tech/kturbine",
+            "purl": "pkg:golang/github.com/devantler-tech/kturbine",
+            "properties": [
+                {
+                    "name": "aquasecurity:trivy:PkgID",
+                    "value": "github.com/devantler-tech/kturbine"
+                },
+                {
+                    "name": "aquasecurity:trivy:PkgType",
+                    "value": "gomod"
+                }
+            ]
+        }
+    ],
+    "dependencies": [
+        {
+            "ref": "1bc91c83-ef9a-4bd1-9b5b-b87aa2594155",
+            "dependsOn": [
+                "abf92824-8317-465e-866f-e3e3aa477745"
+            ]
+        },
+        {
+            "ref": "abf92824-8317-465e-866f-e3e3aa477745",
+            "dependsOn": [
+                "pkg:golang/github.com/devantler-tech/kturbine"
+            ]
+        },
+        {
+            "ref": "pkg:golang/github.com/devantler-tech/kturbine",
+            "dependsOn": []
+        }
+    ],
+    "vulnerabilities": []
+}
