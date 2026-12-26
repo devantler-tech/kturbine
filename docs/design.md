@@ -62,6 +62,7 @@ start the engine looks on GitHub for it: a draft that was opened gets its record
 An empty branch or one with only that work is removed, and the run without an end is recorded as lost, with its cost.
 The order is: end old sessions, remove old check containers, settle the work, give old claims back, start. If one of these
 fails, the program tries again every minute and keeps renewing the claims, until it works or it is stopped.
+A test kills the running engine during a session and during a check, and shows this order.
 
 **The stop switch** stops new sessions, ends running ones and stops drafts. It does not stop the clean-up. If the engine died before it knew
 whether kagent got a message, the clean-up sends it again to learn the session, and cancels it.
