@@ -1,0 +1,22 @@
+# NAME, WHO and WANTED are filled in by test.sh.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: NAME
+  namespace: paid-lane
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 180
+  template:
+    metadata:
+      labels: {kturbine/paid: WHO}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 65532, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: agent
+          image: kturbine-network:local
+          imagePullPolicy: Never
+          args: [agent, WANTED]
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}, readOnlyRootFilesystem: true}

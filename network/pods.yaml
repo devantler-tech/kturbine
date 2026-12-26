@@ -1,0 +1,39 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: model
+  namespace: paid-lane
+  labels: {kturbine/paid: model}
+spec:
+  automountServiceAccountToken: false
+  securityContext: {runAsNonRoot: true, runAsUser: 65532, seccompProfile: {type: RuntimeDefault}}
+  containers:
+    - name: model
+      image: kturbine-network:local
+      imagePullPolicy: Never
+      args: [model]
+      env: [{name: PORT, value: "8092"}]
+      readinessProbe: {tcpSocket: {port: 8092}}
+      securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}, readOnlyRootFilesystem: true}
+      volumeMounts: [{name: tmp, mountPath: /tmp}]
+  volumes: [{name: tmp, emptyDir: {}}]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: meter
+  namespace: paid-lane
+  labels: {kturbine/paid: engine}
+spec:
+  automountServiceAccountToken: false
+  securityContext: {runAsNonRoot: true, runAsUser: 65532, seccompProfile: {type: RuntimeDefault}}
+  containers:
+    - name: meter
+      image: kturbine-network:local
+      imagePullPolicy: Never
+      args: [meter]
+      env: [{name: PORT, value: "8091"}]
+      readinessProbe: {tcpSocket: {port: 8091}}
+      securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}, readOnlyRootFilesystem: true}
+      volumeMounts: [{name: tmp, mountPath: /tmp}]
+  volumes: [{name: tmp, emptyDir: {}}]

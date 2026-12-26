@@ -1,0 +1,54 @@
+# What has to hold around a paid lane. With these rules an agent reaches its model through
+# the meter only. The names of the labels are this test's; the rules are what counts.
+#
+# An agent may send to the meter, and nothing else: no names, no internet, no Kubernetes API.
+# An agent that needs more, such as kagent's own address, gets exactly that added.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agent
+  namespace: paid-lane
+spec:
+  podSelector:
+    matchLabels: {kturbine/paid: agent}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: {kturbine/paid: engine}
+      ports:
+        - {port: 8091, protocol: TCP}
+---
+# Only an agent of the lane may use the meter. Anyone who reaches it can spend the budget.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: engine
+  namespace: paid-lane
+spec:
+  podSelector:
+    matchLabels: {kturbine/paid: engine}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {kturbine/paid: agent}
+      ports:
+        - {port: 8091, protocol: TCP}
+---
+# The model stands for the address that adds the credential. Only the engine may reach it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: model
+  namespace: paid-lane
+spec:
+  podSelector:
+    matchLabels: {kturbine/paid: model}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {kturbine/paid: engine}
+      ports:
+        - {port: 8092, protocol: TCP}

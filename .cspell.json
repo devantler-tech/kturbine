@@ -1,10 +1,16 @@
 {
   "version": "0.2",
   "language": "en",
-  "ignorePaths": [".git/**", "megalinter-reports/**", ".jscpd/**", "go.mod"],
+  "ignorePaths": [
+    ".git/**",
+    "megalinter-reports/**",
+    ".jscpd/**",
+    "go.mod"
+  ],
   "words": [
     "aclient",
     "agateway",
+    "alives",
     "apiv",
     "aproject",
     "atype",
@@ -31,7 +37,9 @@
     "jscpd",
     "kagent",
     "keygen",
+    "ksail",
     "kturbine",
+    "kubeconfig",
     "logprobs",
     "megalinter",
     "namelookup",
@@ -52,6 +60,7 @@
     "testdata",
     "textconv",
     "tmpfs",
+    "trimpath",
     "umami",
     "unjudged",
     "unstarted",

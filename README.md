@@ -31,6 +31,8 @@ repositories, scripts and agents, and other set-ups need changes in the code.
 - `draft`: commits exactly the checked tree through GitHub's API, reads it back, and opens a draft pull request.
 - `records`: every run's start and end, and later what became of its draft.
 - `main.go`: the program that joins the parts, for subscription lanes only.
+- `network`: shows in a throwaway cluster that a paid agent reaches its model through the meter only. `rules.yaml` has the
+  network rules a paid lane needs.
 - `trial`: the whole engine with scripted providers and `go test` as the checks. It costs nothing.
 
 ## Use
