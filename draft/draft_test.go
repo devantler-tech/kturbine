@@ -136,7 +136,7 @@ func (h *hub) client(t *testing.T) *GitHub {
 	n := 0
 	return &GitHub{
 		URL: server.URL, HTTP: server.Client(), Text: func(context.Context, string, string) error { return nil },
-		Token: func(ctx context.Context) (string, error) { n++; return fmt.Sprintf("t%d", n), nil },
+		Token: func(context.Context) (string, error) { n++; return fmt.Sprintf("t%d", n), nil },
 	}
 }
 

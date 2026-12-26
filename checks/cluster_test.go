@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -138,14 +139,15 @@ func (f *fakeCluster) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if r.URL.RawQuery != "gracePeriodSeconds=1" {
 			f.t.Errorf("removed with %s", r.URL.RawQuery)
 		}
-		if f.busy > 0 {
+		switch {
+		case f.busy > 0:
 			f.busy--
 			http.Error(w, "etcdserver: request timed out", http.StatusInternalServerError)
-		} else if f.pods[name] == nil {
+		case f.pods[name] == nil:
 			http.NotFound(w, r)
-		} else if f.slow {
+		case f.slow:
 			f.pods[name].leaving = 3
-		} else {
+		default:
 			delete(f.pods, name)
 		}
 	case f.pods[name] != nil && f.pods[name].leaving > 0:
@@ -292,7 +294,7 @@ func TestTheScriptsMoveTheFiles(t *testing.T) {
 		script = strings.NewReplacer("/tmp/", root+"/tmp/", "/work", root+"/work").Replace(script)
 		cmd := exec.Command("sh", "-ec", script)
 		cmd.Dir = filepath.Join(root, "work")
-		cmd.Env = append(env, "PATH="+os.Getenv("PATH"), "HOME="+root+"/home")
+		cmd.Env = append(slices.Clone(env), "PATH="+os.Getenv("PATH"), "HOME="+root+"/home")
 		out, err := cmd.CombinedOutput()
 		// The read-only directory would keep the test from cleaning up.
 		if out, err := exec.Command("chmod", "-R", "u+w", root).CombinedOutput(); err != nil {
