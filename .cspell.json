@@ -51,6 +51,7 @@
     "seccomp",
     "serviceaccount",
     "sessionsvc",
+    "sigstore",
     "shellcheck",
     "signingkey",
     "staticcheck",

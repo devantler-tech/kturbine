@@ -1,0 +1,2 @@
+# The issuer of the signing identity, not a page.
+^https://token\.actions\.githubusercontent\.com/?$
