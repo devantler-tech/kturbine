@@ -21,7 +21,7 @@ fi
 	exit 1
 }
 [ "$(run id -u)" = 65532 ]
-for tool in git gh jq curl; do run "$tool" --version | head -n 1; done
+for tool in git gh jq curl; do run "$tool" --version | sed -n 1p; done
 run gawk 'BEGIN { print "gawk " PROCINFO["version"] }'
 for script in agent-claim.sh pr-body-contract.sh; do run bash -n "/scripts/$script"; done
 for terms in /licenses/kturbine /licenses/go /scripts/LICENSE.md; do run test -s "$terms"; done
