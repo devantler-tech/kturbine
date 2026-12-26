@@ -1,0 +1,306 @@
+{
+  "apiVersion": "v1",
+  "kind": "Pod",
+  "metadata": {
+    "labels": {
+      "kturbine/step": "fetch"
+    },
+    "name": "kturbine-fetch-RANDOM"
+  },
+  "spec": {
+    "activeDeadlineSeconds": 1800,
+    "automountServiceAccountToken": false,
+    "containers": [
+      {
+        "command": [
+          "sh",
+          "-ec",
+          "mkdir \"$$HOME\"\ncurl -fsS -o /tmp/source \"$$KTURBINE_SOURCE\"\ntar -xf /tmp/source -C /work\nrm /tmp/source\nsh -ec \"$$KTURBINE_FETCH\"\ntar -cf /tmp/home -C \"$$HOME\" .\ncurl -fsS -T /tmp/home \"$$KTURBINE_HOME\""
+        ],
+        "env": [
+          {
+            "name": "HOME",
+            "value": "/home/check"
+          },
+          {
+            "name": "A",
+            "value": "1"
+          },
+          {
+            "name": "B",
+            "value": "$$(A)"
+          },
+          {
+            "name": "KTURBINE_FETCH",
+            "value": "FETCH $$(x)"
+          },
+          {
+            "name": "KTURBINE_HOME",
+            "value": "http://files/RANDOM"
+          },
+          {
+            "name": "KTURBINE_SOURCE",
+            "value": "http://files/RANDOM"
+          }
+        ],
+        "image": "x@sha256:1",
+        "name": "fetch",
+        "resources": {
+          "limits": {
+            "cpu": "2",
+            "ephemeral-storage": "8Gi",
+            "memory": "4Gi"
+          },
+          "requests": {
+            "cpu": "2",
+            "ephemeral-storage": "8Gi",
+            "memory": "4Gi"
+          }
+        },
+        "securityContext": {
+          "allowPrivilegeEscalation": false,
+          "capabilities": {
+            "drop": [
+              "ALL"
+            ]
+          },
+          "readOnlyRootFilesystem": true,
+          "runAsNonRoot": true
+        },
+        "volumeMounts": [
+          {
+            "mountPath": "/work",
+            "name": "work"
+          },
+          {
+            "mountPath": "/home",
+            "name": "home"
+          },
+          {
+            "mountPath": "/tmp",
+            "name": "tmp"
+          }
+        ],
+        "workingDir": "/work"
+      }
+    ],
+    "enableServiceLinks": false,
+    "restartPolicy": "Never",
+    "securityContext": {
+      "fsGroup": 65532,
+      "runAsGroup": 65532,
+      "runAsNonRoot": true,
+      "runAsUser": 65532,
+      "seccompProfile": {
+        "type": "RuntimeDefault"
+      }
+    },
+    "terminationGracePeriodSeconds": 1,
+    "volumes": [
+      {
+        "emptyDir": {
+          "sizeLimit": "8Gi"
+        },
+        "name": "work"
+      },
+      {
+        "emptyDir": {
+          "sizeLimit": "8Gi"
+        },
+        "name": "home"
+      },
+      {
+        "emptyDir": {
+          "sizeLimit": "8Gi"
+        },
+        "name": "tmp"
+      }
+    ]
+  }
+}
+{
+  "apiVersion": "v1",
+  "kind": "Pod",
+  "metadata": {
+    "labels": {
+      "kturbine/step": "check"
+    },
+    "name": "kturbine-check-RANDOM"
+  },
+  "spec": {
+    "activeDeadlineSeconds": 1860,
+    "automountServiceAccountToken": false,
+    "containers": [
+      {
+        "command": [
+          "sh",
+          "-ec",
+          "CHECK $$(x) $$$$"
+        ],
+        "env": [
+          {
+            "name": "HOME",
+            "value": "/home/check"
+          },
+          {
+            "name": "A",
+            "value": "1"
+          },
+          {
+            "name": "B",
+            "value": "$$(A)"
+          }
+        ],
+        "image": "x@sha256:1",
+        "name": "check",
+        "resources": {
+          "limits": {
+            "cpu": "2",
+            "ephemeral-storage": "8Gi",
+            "memory": "4Gi"
+          },
+          "requests": {
+            "cpu": "2",
+            "ephemeral-storage": "8Gi",
+            "memory": "4Gi"
+          }
+        },
+        "securityContext": {
+          "allowPrivilegeEscalation": false,
+          "capabilities": {
+            "drop": [
+              "ALL"
+            ]
+          },
+          "readOnlyRootFilesystem": true,
+          "runAsNonRoot": true
+        },
+        "volumeMounts": [
+          {
+            "mountPath": "/work",
+            "name": "work"
+          },
+          {
+            "mountPath": "/home",
+            "name": "home"
+          },
+          {
+            "mountPath": "/tmp",
+            "name": "tmp"
+          }
+        ],
+        "workingDir": "/work"
+      }
+    ],
+    "enableServiceLinks": false,
+    "initContainers": [
+      {
+        "command": [
+          "sh",
+          "-ec",
+          ": \"$${KUBERNETES_SERVICE_HOST:?}\" \"$${KUBERNETES_SERVICE_PORT:?}\"\ncurl -fsS -o /tmp/source \"$$KTURBINE_SOURCE\"\nhost=$$KUBERNETES_SERVICE_HOST\ncase $$host in *:*) host=\"[$$host]\" ;; esac\nfor address in \"$$host:$$KUBERNETES_SERVICE_PORT\" $$KTURBINE_PUBLIC; do\n  code=0\n  took=$$(curl -sk -m 5 -o /dev/null -w '%{time_connect}' \"http://$$address/\") || code=$$?\n  case \"$$code $$took\" in \"7 \"*|\"28 0.000000\") ;; *) echo \"the network is open (curl $$code)\"; exit 1 ;; esac\ndone\n# A question for a name can carry data out, so nobody may answer one either.\ncode=0\ntook=$$(curl -sk -m 5 -o /dev/null -w '%{time_namelookup}' \"http://$$KTURBINE_NAME/\") || code=$$?\ncase \"$$code $$took\" in \"6 0.000000\"|\"28 0.000000\") ;; *) echo \"the network is open (names, curl $$code)\"; exit 1 ;; esac\nmkdir \"$$HOME\"\ncurl -fsS -o /tmp/home \"$$KTURBINE_HOME\"\ntar -xf /tmp/source -C /work\ntar -xf /tmp/home -C \"$$HOME\"\nrm /tmp/source /tmp/home"
+        ],
+        "env": [
+          {
+            "name": "HOME",
+            "value": "/home/check"
+          },
+          {
+            "name": "A",
+            "value": "1"
+          },
+          {
+            "name": "B",
+            "value": "$$(A)"
+          },
+          {
+            "name": "KTURBINE_HOME",
+            "value": "http://files/RANDOM"
+          },
+          {
+            "name": "KTURBINE_NAME",
+            "value": "proxy.golang.org."
+          },
+          {
+            "name": "KTURBINE_PUBLIC",
+            "value": "1.1.1.1:443 [2606:4700:4700::1111]:443"
+          },
+          {
+            "name": "KTURBINE_SOURCE",
+            "value": "http://files/RANDOM"
+          }
+        ],
+        "image": "x@sha256:1",
+        "name": "unpack",
+        "resources": {
+          "limits": {
+            "cpu": "2",
+            "ephemeral-storage": "8Gi",
+            "memory": "4Gi"
+          },
+          "requests": {
+            "cpu": "2",
+            "ephemeral-storage": "8Gi",
+            "memory": "4Gi"
+          }
+        },
+        "securityContext": {
+          "allowPrivilegeEscalation": false,
+          "capabilities": {
+            "drop": [
+              "ALL"
+            ]
+          },
+          "readOnlyRootFilesystem": true,
+          "runAsNonRoot": true
+        },
+        "volumeMounts": [
+          {
+            "mountPath": "/work",
+            "name": "work"
+          },
+          {
+            "mountPath": "/home",
+            "name": "home"
+          },
+          {
+            "mountPath": "/tmp",
+            "name": "tmp"
+          }
+        ],
+        "workingDir": "/work"
+      }
+    ],
+    "restartPolicy": "Never",
+    "securityContext": {
+      "fsGroup": 65532,
+      "runAsGroup": 65532,
+      "runAsNonRoot": true,
+      "runAsUser": 65532,
+      "seccompProfile": {
+        "type": "RuntimeDefault"
+      }
+    },
+    "terminationGracePeriodSeconds": 1,
+    "volumes": [
+      {
+        "emptyDir": {
+          "sizeLimit": "8Gi"
+        },
+        "name": "work"
+      },
+      {
+        "emptyDir": {
+          "sizeLimit": "8Gi"
+        },
+        "name": "home"
+      },
+      {
+        "emptyDir": {
+          "sizeLimit": "8Gi"
+        },
+        "name": "tmp"
+      }
+    ]
+  }
+}

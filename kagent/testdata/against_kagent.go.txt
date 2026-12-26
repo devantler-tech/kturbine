@@ -1,0 +1,258 @@
+package a2agateway
+
+// Runs the engine's client against kagent's own public endpoint and session
+// service. The database and the agent behind them are scripted.
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	a2atype "github.com/a2aproject/a2a-go/v2/a2a"
+	"github.com/a2aproject/a2a-go/v2/a2aclient"
+	"github.com/google/uuid"
+
+	apiv1 "github.com/kagent-dev/kagent/go/api/gen/kagent/api/v1"
+	"github.com/kagent-dev/kagent/go/core/internal/database"
+	sessionsvc "github.com/kagent-dev/kagent/go/core/internal/service/session"
+	apia2a "github.com/kagent-dev/kagent/go/api/a2a"
+	"github.com/kagent-dev/kagent/go/core/pkg/auth"
+
+	"github.com/devantler-tech/kturbine/cascade"
+	engine "github.com/devantler-tech/kturbine/kagent"
+)
+
+// world is the stored task and the agent that works on it.
+type world struct {
+	*gatewayTestStore
+	mu      sync.Mutex
+	starts  int
+	cancels int
+	reads   int
+	endAt   int // the task completes at this read, 0 is never
+	helper  bool // the Agent starts a sub-agent
+	message string
+	task    *a2atype.Task
+}
+
+func (w *world) ReserveSessionDispatch(_ context.Context, _ string, _ uuid.UUID, initial string) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.message == initial {
+		return database.ErrMessageAccepted
+	}
+	return nil
+}
+
+func (w *world) GetAcceptedMessage(_ context.Context, _, id string) (string, *a2atype.Message, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.message != id {
+		return "", nil, database.ErrNotFound
+	}
+	return "task-1", w.task.History[0], nil
+}
+
+func (w *world) read() (*a2atype.Task, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.task == nil {
+		return nil, database.ErrNotFound
+	}
+	w.reads++
+	if w.helper && !w.task.Status.State.Terminal() {
+		next := *w.task
+		next.Artifacts = []*a2atype.Artifact{{ID: "t", Parts: a2atype.ContentParts{apia2a.NewToolCallPart("1", "Agent", map[string]any{"prompt": "p"})}}}
+		w.task = &next
+	}
+	if w.reads == w.endAt && !w.task.Status.State.Terminal() {
+		w.set(a2atype.TaskStateCompleted)
+		w.task.History = append(w.task.History, a2atype.NewMessage(a2atype.MessageRoleAgent, a2atype.NewTextPart("[lane] this turn was served by m")))
+		w.task.Artifacts = []*a2atype.Artifact{{ID: "a", Parts: a2atype.ContentParts{a2atype.NewTextPart("the "), a2atype.NewTextPart("answer")}}}
+	}
+	saved := *w.task
+	return &saved, nil
+}
+
+// kagent's test store notes who asked, and two may ask at once.
+func (w *world) GetSession(ctx context.Context, id, user string) (*apiv1.Session, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.gatewayTestStore.GetSession(ctx, id, user)
+}
+
+func (w *world) set(state a2atype.TaskState) {
+	next := *w.task
+	next.Status = a2atype.TaskStatus{State: state}
+	w.task = &next
+}
+
+func (w *world) GetSessionTask(context.Context, string, string, *int) (*a2atype.Task, error) {
+	return w.read()
+}
+func (w *world) GetSettledSessionTask(context.Context, string, string, *int) (*a2atype.Task, error) {
+	return w.read()
+}
+func (w *world) GetSessionTaskByMessage(context.Context, string, string, string) (*a2atype.Task, error) {
+	return w.read()
+}
+
+func (w agent) SendMessage(_ context.Context, _ a2aclient.ServiceParams, req *a2atype.SendMessageRequest) (a2atype.SendMessageResult, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.starts++
+	w.message = req.Message.ID
+	w.task = &a2atype.Task{ID: "task-1", ContextID: req.Message.ContextID, History: []*a2atype.Message{req.Message}, Status: a2atype.TaskStatus{State: a2atype.TaskStateWorking}}
+	return w.task, nil
+}
+
+func (w agent) CancelTask(context.Context, a2aclient.ServiceParams, *a2atype.CancelTaskRequest) (*a2atype.Task, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.cancels++
+	if w.task.Status.State.Terminal() {
+		return nil, a2atype.ErrTaskNotCancelable
+	}
+	w.set(a2atype.TaskStateCanceled)
+	return w.task, nil
+}
+func (w agent) Destroy() error { return nil }
+
+// agent is what kagent calls to run the session.
+type agent struct {
+	a2aclient.Transport
+	*world
+}
+
+// oneByOne keeps kagent's test authorizer from being asked twice at once, which it
+// does not allow for. A lost answer and the next request can overlap.
+type oneByOne struct {
+	auth.Authorizer
+	mu sync.Mutex
+}
+
+func (o *oneByOne) Check(ctx context.Context, principal auth.Principal, verb auth.Verb, resource auth.Resource) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.Authorizer.Check(ctx, principal, verb, resource)
+}
+
+// line loses the answers whose number it is told to lose. The request arrives.
+type line struct {
+	mu   sync.Mutex
+	n    int
+	lost func(int) bool
+}
+
+func (l *line) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := http.DefaultTransport.RoundTrip(r)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.n++
+	if err == nil && l.lost != nil && l.lost(l.n) {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+		return nil, errors.New("the line broke")
+	}
+	return resp, err
+}
+
+func TestEngineClientAgainstKagent(t *testing.T) {
+	for name, tc := range map[string]struct {
+		endAt   int
+		lost    func(int) bool
+		stopped bool
+		helper  bool
+		limit   time.Duration
+		grace   time.Duration
+		answer  string
+		cancels int
+		dies    bool // the engine is gone before it saw the end
+		ends    bool // the session completes before the engine is back
+	}{
+		"finishes":                       {endAt: 3, answer: "the answer"},
+		"first answer lost":              {endAt: 4, lost: func(n int) bool { return n == 1 }, answer: "the answer"},
+		"a poll is lost":                 {endAt: 4, lost: func(n int) bool { return n == 2 }, answer: "the answer"},
+		"stop switch":                    {stopped: true, cancels: 1},
+		"a sub-agent":                    {helper: true, cancels: 1},
+		"time is up":                     {limit: 200 * time.Millisecond, cancels: 1},
+		"engine dies, session runs":      {lost: func(int) bool { return true }, grace: 1, dies: true, cancels: 1},
+		"engine dies, session then ends": {lost: func(int) bool { return true }, grace: 1, dies: true, ends: true},
+		"engine dies after the start":    {lost: func(n int) bool { return n > 1 }, grace: 1, dies: true, cancels: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := &world{gatewayTestStore: &gatewayTestStore{created: map[string]*apiv1.Session{}}, endAt: tc.endAt, helper: tc.helper}
+			server := httptest.NewUnstartedServer(nil)
+			authorizer := &gatewayTestAuthorizer{}
+			flow := gatewayTestWorkflow{store: w.gatewayTestStore}
+			interactions := sessionsvc.NewInteractionService(w, gatewayTestAgents{w.gatewayTestStore, authorizer}, sessionsvc.NewService(w, &oneByOne{Authorizer: authorizer}, flow), flow, false, true)
+			gateway := New(interactions, &gatewayTestDialer{client: gatewayTestClient(t, agent{world: w})}, "")
+			server.Config.Handler = NewHTTPHandler(gateway, httpTestAuthenticator{}, nil)
+			server.Start()
+			defer server.Close()
+
+			notes := t.TempDir()
+			var freed []string
+			make := func(lost func(int) bool, grace time.Duration) *engine.Client {
+				return &engine.Client{
+					URL: server.URL + strings.TrimSuffix(HTTPPathPrefix, "/agents/"), Agents: map[string]string{"a": gatewayTestAgent}, Alone: map[string]bool{"a": true},
+					HTTP: &http.Client{Transport: &line{lost: lost}}, Notes: notes, Poll: time.Millisecond, Limit: tc.limit, Grace: grace,
+					Open: func(string, string) (func() error, error) { return func() error { return nil }, nil },
+					Allowed: func() error {
+						if tc.stopped {
+							return errors.New("the stop switch is on")
+						}
+						return nil
+					},
+					Collect: func(_ context.Context, _ cascade.Task, answer string) (string, error) { return answer, nil },
+					Free:    func(proof string) error { freed = append(freed, proof); return nil },
+					Headers: map[string]string{"Authorization": "Bearer valid"},
+				}
+			}
+			if tc.limit == 0 {
+				tc.limit = 20 * time.Second
+			}
+			if tc.grace == 0 {
+				tc.grace = 20 * time.Second
+			}
+			answer, err := make(tc.lost, tc.grace).Run(t.Context(), "r", cascade.Step{Lane: "a", Model: "m"}, cascade.Task{ID: "o/r#1", Prompt: "p", Claim: "proof"}, "")
+			if answer != tc.answer || (err == nil) != (tc.answer != "") {
+				t.Fatalf("answer %q, %v", answer, err)
+			}
+			if tc.helper && !strings.Contains(err.Error(), "used the tool Agent") {
+				t.Fatalf("something else ended it: %v", err)
+			}
+			if tc.stopped && !strings.Contains(err.Error(), "the stop switch is on") {
+				t.Fatalf("something else ended it: %v", err)
+			}
+			if tc.dies {
+				if !errors.Is(err, cascade.ErrStillRunning) {
+					t.Fatalf("got %v", err)
+				}
+				if tc.ends {
+					w.mu.Lock()
+					w.set(a2atype.TaskStateCompleted)
+					w.mu.Unlock()
+				}
+				again := make(nil, 20*time.Second)
+				if err := again.Recover(t.Context(), "a"); err != nil {
+					t.Fatal(err)
+				}
+				if len(freed) != 1 || freed[0] != "proof" {
+					t.Fatalf("gave back %v", freed)
+				}
+			}
+			left, _ := os.ReadDir(notes)
+			if w.starts != 1 || w.cancels != tc.cancels || !w.task.Status.State.Terminal() || len(left) != 0 {
+				t.Fatalf("started %d, cancelled %d, state %s, notes %d (%v)", w.starts, w.cancels, w.task.Status.State, len(left), err)
+			}
+		})
+	}
+}

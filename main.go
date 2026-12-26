@@ -1,0 +1,413 @@
+// Command kturbine finishes what its last start left, and then works on one task.
+// It only uses subscription lanes; a lane that costs money per call needs the meter.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/devantler-tech/kturbine/budget"
+	"github.com/devantler-tech/kturbine/cascade"
+	"github.com/devantler-tech/kturbine/checks"
+	"github.com/devantler-tech/kturbine/claim"
+	"github.com/devantler-tech/kturbine/draft"
+	"github.com/devantler-tech/kturbine/kagent"
+	"github.com/devantler-tech/kturbine/records"
+	"github.com/devantler-tech/kturbine/work"
+)
+
+type config struct {
+	// State is a directory that outlives the process. One engine uses it at a time.
+	State string `json:"state"`
+	// Stop is the stop switch: while this file exists, nothing starts. Its directory has to exist.
+	Stop string `json:"stop"`
+	// Workflows maps a type of task to the reviewed choice for it.
+	Workflows map[string]cascade.Workflow `json:"workflows"`
+	Lanes     map[string]lane             `json:"lanes"`
+	Kagent    struct {
+		URL     string            `json:"url"`
+		Headers map[string]string `json:"headers"`
+	} `json:"kagent"`
+	// SessionMinutes is how long an agent may work on one attempt.
+	SessionMinutes int `json:"sessionMinutes"`
+	GitHub         struct {
+		API   string `json:"api"`   // the GraphQL endpoint
+		Clone string `json:"clone"` // what comes before owner/repository
+		// TokenFile is read again before every call, because an App's token lasts an hour.
+		TokenFile string `json:"tokenFile"`
+	} `json:"github"`
+	Scripts struct {
+		Claim string `json:"claim"` // agent-claim.sh
+		Text  string `json:"text"`  // pr-body-contract.sh
+	} `json:"scripts"`
+	Checks struct {
+		Docker string `json:"docker"`
+		Memory string `json:"memory"`
+		CPUs   string `json:"cpus"`
+		// Cluster replaces Docker when the engine itself runs in Kubernetes.
+		Cluster *struct {
+			Namespace string `json:"namespace"`
+			// Port is where the file server for the checks listens, on the address in POD_IP.
+			Port int    `json:"port"`
+			Disk string `json:"disk"`
+			// Dir holds what the checks download. It needs a volume of its own: a full one must
+			// not stop the records.
+			Dir    string `json:"dir"`
+			AtOnce int    `json:"atOnce"`
+		} `json:"cluster"`
+	} `json:"checks"`
+	MaxLines int `json:"maxLines"`
+	MaxFiles int `json:"maxFiles"`
+}
+
+type lane struct {
+	Agent       string `json:"agent"` // namespace/name
+	RunsPerDay  int64  `json:"runsPerDay"`
+	RunsPerTask int64  `json:"runsPerTask"`
+	// SubAgents is "off", or empty for a lane whose harness names their models too.
+	SubAgents string `json:"subAgents"`
+}
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	err := command(ctx, os.Args[1:], os.Stdout, checks.Reviewed())
+	stop()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "kturbine:", err)
+		os.Exit(1)
+	}
+}
+
+func command(ctx context.Context, args []string, out io.Writer, plans map[string]checks.Plan) error {
+	flags := flag.NewFlagSet("kturbine", flag.ContinueOnError)
+	addLane := flags.String("add-lane", "", "start counting the runs of a lane that is new in the settings, and end")
+	path := flags.String("config", "", "the reviewed settings, as JSON")
+	create := flags.Bool("create", false, "make a new, empty state directory and end")
+	taskPath := flags.String("task", "", "the task, as JSON; without it only the last start is finished")
+	open := flags.Bool("draft", false, "open a draft pull request; without it the finished change is only shown")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() > 0 {
+		return fmt.Errorf("unexpected argument %q", flags.Arg(0))
+	}
+	var c config
+	if err := read(*path, &c); err != nil {
+		return fmt.Errorf("settings: %w", err)
+	}
+	if err := c.check(); err != nil {
+		return fmt.Errorf("settings: %w", err)
+	}
+	if *create {
+		return c.create()
+	}
+	if *addLane != "" {
+		if _, exists := c.Lanes[*addLane]; !exists {
+			return fmt.Errorf("there is no lane %q in the settings", *addLane)
+		}
+		return budget.Create(c.path("runs-" + *addLane))
+	}
+	var task *cascade.Task
+	if *taskPath != "" {
+		task = &cascade.Task{}
+		if err := read(*taskPath, task); err != nil {
+			return fmt.Errorf("task: %w", err)
+		}
+		// Asked before an agent starts, not after its work.
+		repo, _, _ := strings.Cut(task.ID, "#")
+		if _, exists := plans[repo]; !exists {
+			return fmt.Errorf("task: there are no checks for %q", repo)
+		}
+		if _, exists := c.Workflows[task.Type]; !exists {
+			return fmt.Errorf("task: there is no workflow for type %q", task.Type)
+		}
+		if strings.TrimSpace(task.Prompt) == "" {
+			return errors.New("task: the prompt is empty")
+		}
+		if strings.HasPrefix(strings.TrimSpace(task.Prompt), "/") {
+			return errors.New("task: the prompt may not start with a slash, an agent could read it as a command")
+		}
+	}
+	return c.run(ctx, out, plans, task, *open)
+}
+
+func read(path string, into any) error {
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = file.Close() }()
+	decoder := json.NewDecoder(file)
+	decoder.DisallowUnknownFields() // a misspelt limit would otherwise be no limit
+	if err := decoder.Decode(into); err != nil {
+		return err
+	}
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return errors.New("there is more than one value in the file")
+	}
+	return nil
+}
+
+var size = regexp.MustCompile(`^[1-9][0-9]*[mMgG]$`)
+
+var decimal = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?$`)
+
+func (c *config) check() error {
+	for name, value := range map[string]string{
+		"state": c.State, "stop": c.Stop, "kagent.url": c.Kagent.URL, "github.api": c.GitHub.API,
+		"github.clone": c.GitHub.Clone, "github.tokenFile": c.GitHub.TokenFile, "scripts.claim": c.Scripts.Claim,
+		"scripts.text": c.Scripts.Text, "checks.memory": c.Checks.Memory, "checks.cpus": c.Checks.CPUs,
+	} {
+		if value == "" {
+			return fmt.Errorf("%s is missing", name)
+		}
+	}
+	// From another directory a relative stop switch would be another file.
+	for _, path := range []string{c.State, c.Stop, c.GitHub.TokenFile, c.Scripts.Claim, c.Scripts.Text} {
+		if !filepath.IsAbs(path) {
+			return fmt.Errorf("%q has to be an absolute path", path)
+		}
+	}
+	if pods := c.Checks.Cluster; (pods == nil) == (c.Checks.Docker == "") {
+		return errors.New("checks needs either docker or cluster")
+	} else if pods != nil && (pods.Namespace == "" || pods.Port <= 0 || !filepath.IsAbs(pods.Dir) || strings.HasPrefix(filepath.Clean(pods.Dir)+"/", filepath.Clean(c.State)+"/") || !size.MatchString(pods.Disk) || pods.AtOnce <= 0) {
+		return errors.New("checks.cluster needs namespace, port, disk, atOnce, and a dir outside the state")
+	}
+	// Docker reads 0 as "no limit".
+	if cpus, err := strconv.ParseFloat(c.Checks.CPUs, 64); err != nil || cpus <= 0 || !decimal.MatchString(c.Checks.CPUs) || !size.MatchString(c.Checks.Memory) {
+		return errors.New("checks.cpus needs a number above zero, and checks.memory one such as 6g")
+	}
+	if c.SessionMinutes <= 0 || c.MaxLines <= 0 || c.MaxFiles <= 0 {
+		return errors.New("sessionMinutes, maxLines and maxFiles need a number above zero")
+	}
+	for name, l := range c.Lanes {
+		if name == "" || name != filepath.Base(name) || l.Agent == "" || l.RunsPerDay <= 0 || l.RunsPerTask <= 0 {
+			return fmt.Errorf("lane %q needs a plain name, an agent and both limits", name)
+		}
+		if l.SubAgents != "" && l.SubAgents != "off" {
+			return fmt.Errorf("lane %q: subAgents can only be off", name)
+		}
+	}
+	for kind, flow := range c.Workflows {
+		for _, step := range flow.Steps {
+			if _, exists := c.Lanes[step.Lane]; !exists {
+				return fmt.Errorf("workflow for %s: there is no lane %q", kind, step.Lane)
+			}
+			if step.Model == "" {
+				return fmt.Errorf("workflow for %s: lane %q needs its model", kind, step.Lane)
+			}
+			if strings.Contains(strings.ToLower(step.Model), "fable") {
+				return fmt.Errorf("workflow for %s: a Fable model may not run here", kind)
+			}
+			if kagent.Claude(step.Model) && c.Lanes[step.Lane].SubAgents != "off" {
+				return fmt.Errorf("workflow for %s: lane %q runs a Claude model, so it needs subAgents: off", kind, step.Lane)
+			}
+		}
+	}
+	return nil
+}
+
+func (c *config) path(name string) string { return filepath.Join(c.State, name) }
+
+// create is a step of its own, so lost state is noticed and never counted as "nothing used yet".
+func (c *config) create() error {
+	if err := os.Mkdir(c.State, 0o700); err != nil {
+		return err
+	}
+	for _, name := range []string{"claims", "notes", "work"} {
+		if err := os.Mkdir(c.path(name), 0o700); err != nil {
+			return err
+		}
+	}
+	if err := budget.Create(c.path("money")); err != nil {
+		return err
+	}
+	for name := range c.Lanes {
+		if err := budget.Create(c.path("runs-" + name)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *config) token(context.Context) (string, error) {
+	raw, err := os.ReadFile(c.GitHub.TokenFile)
+	if err != nil {
+		return "", err
+	}
+	if token := strings.TrimSpace(string(raw)); token != "" {
+		return token, nil
+	}
+	return "", errors.New("the token file is empty")
+}
+
+func (c *config) run(ctx context.Context, out io.Writer, plans map[string]checks.Plan, task *cascade.Task, open bool) (err error) {
+	shut := func(end func() error) { err = errors.Join(err, end()) }
+	// The claims come first: their lock keeps a second engine away from everything below.
+	claims, err := claim.Open(c.path("claims"), claim.Script(c.Scripts.Claim, c.token))
+	if err != nil {
+		return err
+	}
+	defer shut(claims.Close)
+	// No lane here costs money per call, so the limits stay at zero.
+	ledger, err := budget.Open(c.path("money"), c.Stop, budget.Limits{}, time.Now)
+	if err != nil {
+		return err
+	}
+	defer shut(ledger.Close)
+	book, err := records.Open(c.path("records"))
+	if err != nil {
+		return err
+	}
+	defer shut(book.Close)
+	agents, alone, runs := map[string]string{}, map[string]bool{}, map[string]*budget.Runs{}
+	for name, l := range c.Lanes {
+		r, err := budget.OpenRuns(c.path("runs-"+name), c.Stop, l.RunsPerDay, l.RunsPerTask, time.Now)
+		if err != nil {
+			return fmt.Errorf("lane %s: %w", name, err)
+		}
+		defer shut(r.Close)
+		agents[name], alone[name], runs[name] = l.Agent, l.SubAgents == "off", r
+	}
+
+	store := &work.Store{Dir: c.path("work"), MaxLines: c.MaxLines, MaxFiles: c.MaxFiles,
+		URL: func(repo string) string { return c.GitHub.Clone + repo }}
+	github := &draft.GitHub{URL: c.GitHub.API, HTTP: &http.Client{}, Token: c.token, Text: draft.Contract(c.Scripts.Text)}
+	gate := &checks.Gate{Plans: plans, Docker: c.Checks.Docker, Memory: c.Checks.Memory, CPUs: c.Checks.CPUs, Label: "kturbine-check"}
+	if c.Checks.Cluster != nil {
+		stop, err := c.pods(gate)
+		if err != nil {
+			return fmt.Errorf("checks.cluster: %w", err)
+		}
+		defer shut(stop)
+	}
+	client := &kagent.Client{
+		URL: c.Kagent.URL, HTTP: &http.Client{}, Headers: c.Kagent.Headers, Agents: agents, Alone: alone, Notes: c.path("notes"),
+		Poll: 5 * time.Second, Limit: time.Duration(c.SessionMinutes) * time.Minute, Grace: 2 * time.Minute,
+		Open:    func(lane, run string) (func() error, error) { return runs[lane].OpenRun(lane, run) },
+		Allowed: ledger.Check, Collect: store.Collect, Free: claims.Free,
+	}
+	engine := cascade.Engine{
+		Runner: client, Gate: gate, Ledger: ledger, Claim: claims.Claim, Free: claims.Free, Renew: claims.Renew,
+		Untouched: github.Untouched, Publish: github.Publish, Settle: github.Settle, Discard: os.RemoveAll, Now: time.Now,
+	}
+	var last cascade.Record
+	engine.Save = func(r cascade.Record) error {
+		last = r
+		return book.Add(r)
+	}
+	if !open {
+		engine.Publish = func(ctx context.Context, _ cascade.Task, workspace string) (string, error) {
+			return "", show(ctx, out, github, workspace)
+		}
+	}
+
+	// A session of a lane that is gone from the settings could not be ended.
+	notes, err := os.ReadDir(c.path("notes"))
+	if err != nil {
+		return err
+	}
+	for _, note := range notes {
+		if name, ok := strings.CutSuffix(note.Name(), ".json"); ok && agents[name] == "" {
+			return fmt.Errorf("lane %q still has a session, put it back into the settings", name)
+		}
+	}
+	finish := func() error {
+		// Sessions first: they cost something, and ending them needs neither Docker nor GitHub.
+		var running error
+		for name := range c.Lanes {
+			running = errors.Join(running, client.Recover(ctx, name))
+		}
+		if running != nil {
+			return fmt.Errorf("a session is not over: %w", running)
+		}
+		if err := gate.Clean(ctx); err != nil {
+			return fmt.Errorf("old check containers: %w", err)
+		}
+		left, err := store.Left()
+		if err != nil {
+			return err
+		}
+		if err := engine.Recover(ctx, book.Unfinished(), left); err != nil {
+			return fmt.Errorf("the last work is not settled: %w", err)
+		}
+		return claims.FreeAll()
+	}
+	if err := insist(ctx, finish); err != nil {
+		return err
+	}
+	if task == nil {
+		return nil
+	}
+	if err := ledger.Check(); err != nil { // before anything is claimed
+		return err
+	}
+	task.Prompt += work.Instructions
+	record, err := engine.Run(ctx, *task, c.Workflows[task.Type])
+	if errors.Is(err, cascade.ErrStillRunning) || errors.Is(err, cascade.ErrUnsettled) {
+		left := insist(ctx, finish)
+		if err = errors.Join(err, left); left == nil {
+			record = last // finishing may have found the draft
+		}
+	}
+	if record.Task == "" {
+		return err
+	}
+	encoder := json.NewEncoder(out)
+	encoder.SetIndent("", "  ")
+	return errors.Join(err, encoder.Encode(record))
+}
+
+// again is how long to wait before the next try.
+var again = time.Minute
+
+// insist tries until it works or the program is told to end. While it does, the claims
+// stay renewed, so nobody else starts on a task that is not over.
+func insist(ctx context.Context, finish func() error) error {
+	for {
+		err := finish()
+		if err == nil {
+			return nil
+		}
+		fmt.Fprintln(os.Stderr, "kturbine: trying again:", err)
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(again):
+		}
+	}
+}
+
+// show does what publishing does up to the first call that writes. Its error keeps
+// the run from counting as accepted.
+func show(ctx context.Context, out io.Writer, github *draft.GitHub, workspace string) error {
+	w, err := work.Load(workspace)
+	if err != nil {
+		return err
+	}
+	body := draft.Body(w)
+	if err := github.Text(ctx, w.Repo, body); err != nil {
+		return fmt.Errorf("the pull request's text: %w", err)
+	}
+	patch, err := w.Git(ctx, "diff", "--no-ext-diff", "--no-textconv", w.Base, w.Tree)
+	if err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintf(out, "%s\n\n%s\n\n%s\n", w.Title, body, patch); err != nil {
+		return err
+	}
+	return errors.New("shown only, because -draft is not set")
+}

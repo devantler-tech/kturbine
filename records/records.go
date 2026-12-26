@@ -1,0 +1,248 @@
+// Package records keeps what every run did and what became of its draft. Later
+// proposals for models and workflows are made from it.
+package records
+
+import (
+	"bytes"
+	"cmp"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"slices"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/devantler-tech/kturbine/budget"
+	"github.com/devantler-tech/kturbine/cascade"
+)
+
+// Fate is what became of a draft. The baseline counts the same way.
+type Fate string
+
+const (
+	Kept     Fate = "kept"     // merged, and not repaired so far; judged after 7 days
+	Repaired Fate = "repaired" // merged, and repaired or reverted later
+	Closed   Fate = "closed"   // never merged
+)
+
+// Verdict says what became of a draft. The look after 30 days may turn kept into
+// repaired, with a verdict of its own. Nothing else changes.
+type Verdict struct {
+	Time time.Time `json:"time"`
+	Pull string    `json:"pull"`
+	Fate Fate      `json:"fate"`
+}
+
+type line struct {
+	Run     *cascade.Record `json:"run,omitempty"`
+	Verdict *Verdict        `json:"verdict,omitempty"`
+}
+
+// Book is a file that is only ever added to. One engine writes it.
+type Book struct {
+	mu     sync.Mutex
+	file   *os.File
+	lines  []line
+	broken error
+}
+
+// Open reads the book, or starts one. A line that a crash cut off is dropped: the
+// run it belongs to still has its start.
+func Open(path string) (*Book, error) {
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	b := &Book{file: file}
+	if err := b.load(); err != nil {
+		return nil, errors.Join(err, file.Close())
+	}
+	return b, nil
+}
+
+func (b *Book) load() error {
+	if err := syscall.Flock(int(b.file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		return fmt.Errorf("another engine writes these records: %w", err)
+	}
+	raw, err := io.ReadAll(b.file)
+	if err != nil {
+		return err
+	}
+	whole := bytes.LastIndexByte(raw, '\n') + 1
+	for n, text := range bytes.Split(bytes.TrimSuffix(raw[:whole], []byte("\n")), []byte("\n")) {
+		if whole == 0 {
+			break
+		}
+		var l line
+		if err := json.Unmarshal(text, &l); err != nil || (l.Run == nil) == (l.Verdict == nil) {
+			return fmt.Errorf("record %d cannot be read: %w", n+1, errors.Join(err, errors.New("it needs a run or a verdict")))
+		}
+		b.lines = append(b.lines, l)
+	}
+	return b.file.Truncate(int64(whole))
+}
+
+// Close ends the writing.
+func (b *Book) Close() error { return b.file.Close() }
+
+// Add saves a run. It returns only when the record is on disk.
+func (b *Book) Add(run cascade.Record) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.write(line{Run: &run})
+}
+
+// Judge saves what became of a draft that a run opened.
+func (b *Book) Judge(v Verdict) error {
+	if !slices.Contains([]Fate{Kept, Repaired, Closed}, v.Fate) || v.Time.IsZero() {
+		return errors.New("a verdict needs a time and a known fate")
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	known := false
+	var last *Verdict
+	for _, l := range b.lines {
+		known = known || l.Run != nil && v.Pull != "" && l.Run.Pull == v.Pull
+		if l.Verdict != nil && l.Verdict.Pull == v.Pull {
+			last = l.Verdict
+		}
+	}
+	if !known || last != nil && (last.Fate != Kept || v.Fate != Repaired || !v.Time.After(last.Time)) {
+		return fmt.Errorf("%q is no draft that waits for this verdict", v.Pull)
+	}
+	return b.write(line{Verdict: &v})
+}
+
+// Unfinished lists the runs that have a start and no end. Before the first run,
+// these are the ones an earlier process lost.
+func (b *Book) Unfinished() []cascade.Record {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var runs []cascade.Record
+	for _, l := range b.lines {
+		if l.Run == nil {
+			continue
+		}
+		if l.Run.Outcome == cascade.Started {
+			runs = append(runs, *l.Run)
+		} else if i := slices.IndexFunc(runs, func(r cascade.Record) bool { return r.Task == l.Run.Task }); i >= 0 {
+			runs = slices.Delete(runs, i, i+1)
+		}
+	}
+	return runs
+}
+
+// write needs the lock.
+func (b *Book) write(l line) error {
+	if b.broken != nil {
+		return b.broken
+	}
+	raw, err := json.Marshal(l)
+	if err != nil {
+		return err
+	}
+	before, err := b.file.Stat()
+	if err != nil {
+		return err
+	}
+	if _, err = b.file.Write(append(raw, '\n')); err == nil {
+		err = b.file.Sync()
+	}
+	if err != nil {
+		// Half a line may be in the file. Nothing may follow it until it is gone.
+		if errors.Join(b.file.Truncate(before.Size()), b.file.Sync()) == nil {
+			return fmt.Errorf("the record could not be written: %w", err)
+		}
+		b.broken = fmt.Errorf("the records cannot be written: %w", err)
+		return b.broken
+	}
+	b.lines = append(b.lines, l)
+	return nil
+}
+
+// Open lists the drafts without a verdict, oldest first.
+func (b *Book) Open() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var open []string
+	for _, l := range b.lines {
+		if l.Run != nil && l.Run.Pull != "" {
+			open = append(open, l.Run.Pull)
+		}
+		if l.Verdict != nil {
+			open = slices.DeleteFunc(open, func(p string) bool { return p == l.Verdict.Pull })
+		}
+	}
+	return open
+}
+
+// Result is what one workflow did for one type of task.
+type Result struct {
+	Type, Workflow string
+	// Started is every run. In a lost one, the engine died.
+	Started, Running, Lost, Held, Rejected, Drafts int
+	Kept, Repaired, Closed                         int
+	Cost                                           budget.Micro
+}
+
+// Results sums the book up by type and workflow.
+func (b *Book) Results() []Result {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	sums := map[[2]string]*Result{}
+	of := map[string]*Result{}
+	fates := map[string]Fate{}
+	for _, l := range b.lines {
+		if v := l.Verdict; v != nil {
+			fates[v.Pull] = v.Fate
+			continue
+		}
+		key := [2]string{l.Run.Type, l.Run.Workflow}
+		r := sums[key]
+		if r == nil {
+			r = &Result{Type: key[0], Workflow: key[1]}
+			sums[key] = r
+		}
+		if l.Run.Outcome == cascade.Started {
+			r.Started++
+			r.Running++
+			continue
+		}
+		r.Running--
+		r.Cost += l.Run.Cost
+		switch l.Run.Outcome {
+		case cascade.Accepted:
+			r.Drafts++
+			of[l.Run.Pull] = r
+		case cascade.Rejected:
+			r.Rejected++
+		case cascade.Lost:
+			r.Lost++
+		default:
+			r.Held++
+		}
+	}
+	for pull, fate := range fates {
+		r := of[pull]
+		switch {
+		case r == nil:
+		case fate == Kept:
+			r.Kept++
+		case fate == Repaired:
+			r.Repaired++
+		default:
+			r.Closed++
+		}
+	}
+	var all []Result
+	for _, r := range sums {
+		all = append(all, *r)
+	}
+	slices.SortFunc(all, func(a, b Result) int {
+		return cmp.Or(cmp.Compare(a.Type, b.Type), cmp.Compare(a.Workflow, b.Workflow))
+	})
+	return all
+}

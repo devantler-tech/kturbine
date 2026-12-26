@@ -1,2 +1,97 @@
-# kturbine
-Source code of KTurbine.
+# KTurbine
+
+KTurbine runs a coding task on [kagent](https://kagent.dev) with the workflow that gives an accepted result for the least money.
+A cheaper model works first. A stronger one works once, only if the repository's own checks fail. Paid model calls
+stop before they cross a budget.
+
+It is early: the parts are tested, but it has not opened a real pull request yet. It is written for one organisation's
+repositories, scripts and agents, and other set-ups need changes in the code.
+
+## How it is built
+
+[The design](docs/design.md) explains the choices. The parts are:
+
+- `budget`: the ledger. A call is reserved at the most it can cost and settled at what it did cost.
+  Make it once with `Create`. If it ever refuses to open, find out why before starting a new one, and
+  carry the month's spend over as its first entry.
+  `Runs` limits a subscription lane by runs a day and tries for one task.
+- `meter`: the proxy a paid agent's model calls pass through. It forwards only what it knows.
+  `testdata` holds the shape of what Claude Code 2.1.355 and Codex 0.180.0 send, with the texts taken out.
+- `claim`: takes a task with
+  [`agent-claim.sh`](https://github.com/devantler-tech/monorepo/blob/main/.claude/scripts/agent-claim.sh), renews it, and ends the work
+  if it is lost. A task's ID is `owner/repository#number`. Its directory belongs to one engine and has to outlive the process.
+  GitHub App tokens last an hour, so `Script` asks for one before every call.
+- `cascade`: the workflow itself.
+- `kagent`: runs a step as a kagent session, and checks which model answered. See below.
+- `work`: turns an agent's answer into a Git tree. Nothing of it is checked out on the engine's computer. It refuses changes
+  that are too large, that are no plain files or no pure `git diff` output, or that touch what agents and checks do (`.github`, `AGENTS.md`).
+- `checks`: runs the repository's own checks on that tree in a container without network, rights or credentials, with Docker or in the
+  engine's own cluster. See below. If
+  they also fail without the change, nobody has judged it, and the task is held.
+- `draft`: commits exactly the checked tree through GitHub's API, reads it back, and opens a draft pull request.
+- `records`: every run's start and end, and later what became of its draft.
+- `main.go`: the program that joins the parts, for subscription lanes only.
+- `trial`: the whole engine with scripted providers and `go test` as the checks. It costs nothing.
+
+## Use
+
+```bash
+kturbine -config <settings> -create            # once: makes the state directory
+kturbine -config <settings> -add-lane <lane>   # once for a lane that is added later
+kturbine -config <settings>                    # only finishes what the last start left
+kturbine -config <settings> -task <task>       # one task; shows the finished change
+kturbine -config <settings> -task <task> -draft   # and opens the draft
+```
+
+Without `-draft` it still starts the agent, uses up a run and takes the claim on GitHub for that time. The run counts as
+held. The `config` type in `main.go` describes the settings. A task is `{"id": "owner/repository#7", "type": "fix", "prompt": "..."}`.
+The agent is told the repository and the issue's number, but not the issue's text.
+While something of the last start is not over, it tries again every minute and starts nothing new. If you stop it, start
+it again within two hours, or the claim lapses.
+
+## The model has to be the right one
+
+The harness has to say which model answered, in a line such as `[lane] this turn was served by <model>`. Without it, or with
+another model, the session is ended and the task held. If the harness writes no such line, an agent could write it
+itself. So only use a lane whose harness is known to write it.
+
+Claude Code's line does not cover sub-agents, so a lane with a Claude model only starts with `"subAgents": "off"` in its
+settings. The agent is then told to work alone, and the session ends at its first call of the tools Agent, Task, Skill or Workflow.
+The sub-agent may already have worked for a few seconds. A `claude` the agent starts in its own shell is not seen.
+
+The client's notes directory has to outlive the process. `Recover` has to run for every lane at the start, then `claim.FreeAll`. A lane
+whose note stays has a session that kagent did not end: look at that session before removing the note.
+
+## Checks in a cluster
+
+With `checks.cluster` in the settings, a check is two Pods in a namespace of its own. The first may reach the internet and only downloads. The
+second runs the checks and may reach only the engine's file server, where every address works once. The namespace needs:
+
+- a network rule for Pods with the label `kturbine/step: fetch`: names, the module proxy and the engine's file server;
+- a network rule for Pods with the label `kturbine/step: check`: the engine's file server only, and no names
+  (DNS). Before the checks start, the Pod tries the Kubernetes API, two addresses on the
+  internet and a name. If one answers, nothing runs. It does not notice an open address that only your network has,
+  or a resolver that does not know that name. The first rule is not tested;
+- a role for the engine there: create, get, list, delete and deletecollection on `pods`, get on `pods/log`;
+- a limit on processes per Pod (`podPidsLimit`) on its nodes. A Pod cannot set one itself;
+- a quota, which also covers a second engine by mistake. `atOnce` bounds one engine.
+
+The engine's Pod needs its address in `POD_IP`, and a volume of its own for `checks.cluster.dir`,
+which two engines may not share.
+The image of a plan needs `sh`, `tar` and `curl`.
+
+## Test
+
+```bash
+go test -race ./...
+AGENT_CLAIM=<path to agent-claim.sh> go test ./claim   # also with the real script, on a local repository
+PR_BODY_CONTRACT=<path to pr-body-contract.sh> go test ./draft
+CHECK_IMAGE=<golang alpine image by digest> go test ./checks   # real containers
+LIVE_CHECKS=1 go test -timeout 80m -run Reviewed ./checks   # real public repositories, slow
+kagent/against-kagent.sh <checkout of kagent>   # against kagent's own endpoint; run it before every kagent update
+```
+
+## License
+
+The source code is public under the [PolyForm Shield License 1.0.0](LICENSE): you may use, change and share it, also at work,
+but not to provide a product that competes with it or with a product we provide using it.
