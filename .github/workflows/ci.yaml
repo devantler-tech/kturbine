@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  required-checks:
+    name: CI - Required Checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      # The real scripts the engine calls. A change there must show here.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: devantler-tech/monorepo
+          path: .monorepo
+          sparse-checkout: .claude/scripts
+          persist-credentials: false
+      - name: Sign with a key that lives only in this job
+        run: |
+          ssh-keygen -q -t ed25519 -N "" -f "$RUNNER_TEMP/key"
+          git config --global user.name ci
+          git config --global user.email ci@localhost
+          git config --global gpg.format ssh
+          git config --global user.signingkey "$RUNNER_TEMP/key.pub"
+          git config --global commit.gpgsign true
+          echo "ci@localhost $(cat "$RUNNER_TEMP/key.pub")" > "$RUNNER_TEMP/signers"
+          git config --global gpg.ssh.allowedSignersFile "$RUNNER_TEMP/signers"
+      - run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go test -race ./...
+        env:
+          AGENT_CLAIM: ${{ github.workspace }}/.monorepo/.claude/scripts/agent-claim.sh
+          PR_BODY_CONTRACT: ${{ github.workspace }}/.monorepo/.claude/scripts/pr-body-contract.sh
+          CHECK_IMAGE: golang@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1
+      - run: shellcheck kagent/*.sh
