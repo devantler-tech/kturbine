@@ -40,6 +40,7 @@ func TestClosingARunTellsWhetherTheAgentWasServed(t *testing.T) {
 		want  string
 	}{
 		"served":                              {messages, budget.USD(1), []step{{first, whole, 200}}, ""},
+		"no call at all":                      {messages, budget.USD(1), nil, "no model call"},
 		"no budget":                           {messages, 1, []step{{first, whole, 200}}, "limit"},
 		"refused, then served":                {messages, budget.USD(1), []step{{dearer, whole, 200}, {first, whole, 200}}, "only runs"},
 		"too large":                           {messages, budget.USD(1), []step{{first + strings.Repeat(" ", maxBody), whole, 200}}, "too large"},
@@ -56,7 +57,7 @@ func TestClosingARunTellsWhetherTheAgentWasServed(t *testing.T) {
 		"only its cost is unclear":            {messages, budget.USD(1), []step{{first, `{"type":"message","usage":{"input_tokens":1,"output_tokens":1,"new":3}}`, 200}}, ""},
 		"dearer than it could be":             {messages, budget.USD(1), []step{{first, `{"type":"message","usage":{"input_tokens":900000,"output_tokens":1}}`, 200}}, "more than"},
 		"another endpoint":                    {messages + "/batches", budget.USD(1), []step{{first, whole, 200}}, "batches"},
-		"counting tokens":                     {messages + "/count_tokens", budget.USD(1), []step{{first, whole, 200}}, ""},
+		"counting tokens":                     {messages + "/count_tokens", budget.USD(1), []step{{first, whole, 200}, {first, whole, 200}}, "no model call"},
 		"response served":                     {responses, budget.USD(1), []step{{input, `{"object":"response","status":"completed",` + done + `}`, 200}}, ""},
 		"response cut":                        {responses, budget.USD(1), []step{{input, `data: {"type":"response.incomplete","response":{"incomplete_details":{"reason":"max_output_tokens"},` + done + `}}`, 200}}, "limit of 1000"},
 		"response cut, not a stream":          {responses, budget.USD(1), []step{{input, `{"object":"response","status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},` + done + `}`, 200}}, "limit of 1000"},

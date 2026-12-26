@@ -30,7 +30,7 @@ repositories, scripts and agents, and other set-ups need changes in the code.
   they also fail without the change, nobody has judged it, and the task is held.
 - `draft`: commits exactly the checked tree through GitHub's API, reads it back, and opens a draft pull request.
 - `records`: every run's start and end, and later what became of its draft.
-- `main.go`: the program that joins the parts, for subscription lanes only.
+- `main.go`: the program that joins the parts, and runs the meter when a lane costs money per call.
 - `network`: shows in a throwaway cluster that a paid agent reaches its model through the meter only. `rules.yaml` has the
   network rules a paid lane needs.
 - `trial`: the whole engine with scripted providers and `go test` as the checks. It costs nothing.
@@ -63,6 +63,19 @@ The sub-agent may already have worked for a few seconds. A `claude` the agent st
 
 The client's notes directory has to outlive the process. `Recover` has to run for every lane at the start, then `claim.FreeAll`. A lane
 whose note stays has a session that kagent did not end: look at that session before removing the note.
+
+## Paid lanes
+
+A lane with `paid` in the settings costs money per call, and needs `meter` there too: where the meter listens, and the most a month,
+a day and a task may cost. The meter runs inside the engine and shares its ledger, so spend that was counted stays counted over a restart. A call
+that was running when the engine died counts at the most it could have cost. A paid lane still has its runs a day and tries for one task.
+
+- The agent finds its model at `http://<engine>/lanes/<lane>`. It has no credential for the provider.
+- `paid.upstream` is an address that adds the credential and passes the call on. Only the engine may reach it.
+- **Network rules have to close every other way from the agent to a model.** `network/rules.yaml` shows which ones, and a test
+  proves that they work there. The engine can't see a way that is left open. It only notices an agent that never used the meter at all,
+  and then holds the task.
+- The connection to the meter isn't encrypted, so it belongs inside the cluster.
 
 ## Checks in a cluster
 

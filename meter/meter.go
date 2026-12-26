@@ -100,6 +100,7 @@ type run struct {
 
 	mu      sync.Mutex
 	refused error
+	called  bool // a call was let through
 	failed  map[[sha256.Size]byte]error
 }
 
@@ -125,6 +126,12 @@ func (r *run) result(key [sha256.Size]byte, err error) {
 	}
 }
 
+func (r *run) letThrough() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.called = true
+}
+
 func (r *run) trouble() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -132,7 +139,11 @@ func (r *run) trouble() error {
 	for _, err := range r.failed {
 		all = append(all, err)
 	}
-	return errors.Join(all...)
+	if err := errors.Join(all...); err != nil || r.called {
+		return err
+	}
+	// An answer without a call means that the agent has another way to a model.
+	return errors.New("the agent made no model call through the meter")
 }
 
 // Meter is an http.Handler for /lanes/<lane>/v1/...
@@ -289,6 +300,7 @@ func (m *Meter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusPaymentRequired, err.Error())
 		return
 	}
+	current.letThrough()
 	// Unless the provider clearly says less, the call cost all of it.
 	cost := worst
 	defer func() {
