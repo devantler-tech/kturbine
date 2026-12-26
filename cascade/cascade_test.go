@@ -330,7 +330,7 @@ func TestRecover(t *testing.T) {
 	var gone []string
 	var down error
 	engine := Engine{Ledger: ledger, Save: log.save,
-		Settle: func(_ context.Context, task Task, workspace string) (string, error) {
+		Settle: func(_ context.Context, _ Task, workspace string) (string, error) {
 			return map[string]string{"w1": "o/r#1", "w3": "o/r#3"}[workspace], down
 		},
 		Discard: func(w string) error { gone = append(gone, w); return nil }}

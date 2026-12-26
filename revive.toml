@@ -1,0 +1,7 @@
+# The default rules but one. MegaLinter gives revive single files, so it would ask every
+# file for a package comment. golangci-lint asks once per package (see .golangci.yml).
+enableDefaultRules = true
+confidence = 0.8
+
+[rule.package-comments]
+  Disabled = true

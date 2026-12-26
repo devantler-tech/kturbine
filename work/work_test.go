@@ -76,7 +76,7 @@ func TestCollect(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(home, ".gitconfig"))
 	text := func(what string) string { return strings.Replace(answer(good), "It names the guest.", what, 1) }
-	store := &Store{Dir: t.TempDir(), URL: func(repo string) string { return "file://" + origin }, MaxLines: 20, MaxFiles: 4}
+	store := &Store{Dir: t.TempDir(), URL: func(string) string { return "file://" + origin }, MaxLines: 20, MaxFiles: 4}
 	for name, tc := range map[string]struct{ answer, problem string }{
 		"good":                       {answer(good), ""},
 		"wrong hunk count":           {answer(strings.Replace(good, "@@ -1,2 +1,2 @@", "@@ -1,7 +1,9 @@", 1)), ""},
@@ -280,7 +280,7 @@ func TestTheLastBlockCounts(t *testing.T) {
 
 func TestAHugeAnswerIsReadQuickly(t *testing.T) {
 	began := time.Now()
-	_, _ = parse(&Work{}, strings.Repeat("=== RESULT ===\n=== PATCH ===\n=== END ===\n", 1<<18))
+	_, _ = parse(&Work{}, strings.Repeat("=== RESULT ===\n=== PATCH ===\n=== END ===\n", 1<<16)) // with the race detector and coverage this takes many times as long
 	if took := time.Since(began); took > 20*time.Second {
 		t.Fatalf("it took %s", took)
 	}
@@ -288,7 +288,7 @@ func TestAHugeAnswerIsReadQuickly(t *testing.T) {
 
 func FuzzParse(f *testing.F) {
 	f.Add(answer("+a\n"))
-	f.Fuzz(func(t *testing.T, text string) { _, _ = parse(&Work{}, text) })
+	f.Fuzz(func(_ *testing.T, text string) { _, _ = parse(&Work{}, text) })
 }
 
 // A patch may hold the marker itself, also behind other text on its line.

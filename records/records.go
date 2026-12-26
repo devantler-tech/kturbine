@@ -22,6 +22,7 @@ import (
 // Fate is what became of a draft. The baseline counts the same way.
 type Fate string
 
+// What can become of a draft.
 const (
 	Kept     Fate = "kept"     // merged, and not repaired so far; judged after 7 days
 	Repaired Fate = "repaired" // merged, and repaired or reverted later
