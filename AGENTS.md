@@ -13,7 +13,7 @@ The open work is in the epic [#14](https://github.com/devantler-tech/kturbine/is
 ```bash
 gofmt -l . && go vet ./... && go test -race ./...
 golangci-lint run
-shellcheck kagent/*.sh network/*.sh
+shellcheck image/*.sh kagent/*.sh network/*.sh
 ```
 
 These need no network, account or key. `network/test.sh` needs Docker and KSail and starts a cluster. It runs on every pull

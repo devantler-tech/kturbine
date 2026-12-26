@@ -1,0 +1,22 @@
+# The engine and the programs it calls. Build it with image/build.sh.
+FROM golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a AS build
+WORKDIR /src
+COPY . .
+RUN CGO_ENABLED=0 go build -trimpath -ldflags=-s -o /kturbine .
+
+FROM alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
+# Alpine keeps only the newest version of a package, so a pinned one would soon break the build.
+# hadolint ignore=DL3018
+RUN apk add --no-cache bash ca-certificates curl gawk git github-cli jq
+# The claim and text scripts, at one reviewed commit. A new commit needs new checksums.
+WORKDIR /scripts
+COPY image/scripts.sha256 ./
+RUN for f in agent-claim.sh pr-body-contract.sh markdown-structural-lines.awk pr-body-public-tlds.txt; do \
+      curl -fsSO "https://raw.githubusercontent.com/devantler-tech/monorepo/f2d589078662be51f2da674a20974aff18441a0f/.claude/scripts/$f" || exit 1; \
+    done && sha256sum -c scripts.sha256 && chmod 0755 ./*.sh
+COPY --from=build /kturbine /usr/local/bin/kturbine
+WORKDIR /
+USER 65532:65532
+# The engine runs as a Job and ends by itself.
+HEALTHCHECK NONE
+ENTRYPOINT ["kturbine"]
