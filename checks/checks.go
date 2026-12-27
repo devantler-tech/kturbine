@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -60,15 +61,18 @@ func (g *Gate) Check(ctx context.Context, task cascade.Task, workspace string) (
 	if w.Problem != "" {
 		return false, w.Problem, nil
 	}
+	if task.Repeat != nil {
+		return g.repeat(ctx, *task.Repeat, w)
+	}
 	plan, exists := g.Plans[w.Repo]
 	if !exists || w.Repo+"#"+w.Issue != task.ID {
 		return false, "", fmt.Errorf("there are no checks for %s", task.ID)
 	}
-	passed, said, err := g.run(ctx, plan, w, w.Tree)
+	passed, said, err := g.run(ctx, plan, w, w.Tree, "")
 	if err != nil || passed {
 		return passed, "", err
 	}
-	before, saidBefore, err := g.run(ctx, plan, w, w.Base+"^{tree}")
+	before, saidBefore, err := g.run(ctx, plan, w, w.Base+"^{tree}", "")
 	if err != nil {
 		return false, "", err
 	}
@@ -94,54 +98,31 @@ func (g *Gate) Clean(ctx context.Context) error {
 	return nil
 }
 
-func (g *Gate) run(ctx context.Context, plan Plan, w *work.Work, tree string) (passed bool, said string, err error) {
+func source(ctx context.Context, plan Plan, w *work.Work, tree string) ([]byte, error) {
 	if plan.Limit <= 0 || !strings.Contains(plan.Image, "@sha256:") {
-		return false, "", errors.New("a plan needs a time limit and an image with its digest")
+		return nil, errors.New("a plan needs a time limit and an image with its digest")
 	}
-	files, err := w.Git(ctx, "archive", "--format=tar", tree)
+	return w.Git(ctx, "archive", "--format=tar", tree)
+}
+
+// run checks one tree. With home, a file with what fetch downloaded earlier, nothing is fetched.
+func (g *Gate) run(ctx context.Context, plan Plan, w *work.Work, tree, home string) (passed bool, said string, err error) {
+	files, err := source(ctx, plan, w, tree)
 	if err != nil {
 		return false, "", err
 	}
 	if g.Cluster != nil {
-		return g.Cluster.run(ctx, plan, files)
+		return g.Cluster.run(ctx, plan, files, home)
 	}
-	id := "kturbine-check-" + strings.ToLower(rand.Text())
-	args := []string{
-		"create", "--name", id, "--rm", "--network", "bridge", "--user", "65532:65532", "--cap-drop", "ALL", "--read-only", "--security-opt", "no-new-privileges",
-		"--pids-limit", "2048", "--memory", g.Memory, "--memory-swap", g.Memory, "--cpus", g.CPUs, "--label", g.Label,
-		"--tmpfs", "/tmp:exec,mode=1777", "--tmpfs", "/home/check:exec,mode=1777", "--tmpfs", "/work:exec,mode=1777",
-		"--workdir", "/work", "--env", "HOME=/home/check",
+	id, end, err := g.container(ctx, plan, files, home)
+	defer func() { err = errors.Join(err, end()) }()
+	if err != nil {
+		return false, "", err
 	}
-	for name, value := range plan.Env {
-		args = append(args, "--env", name+"="+value)
-	}
-	// The container only waits. Everything else runs in it with exec. It ends and goes
-	// away by itself, also when the engine has died.
-	life := prepare + plan.Limit + 10*time.Minute
-	args = append(args, "--entrypoint", "sleep", plan.Image, fmt.Sprint(int(life.Seconds())))
-	defer func() {
-		late, stop := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
-		defer stop()
-		if out, _, gone := g.docker(late, nil, "rm", "--force", id); gone != nil && !strings.Contains(out, "No such container") {
-			err = errors.Join(err, fmt.Errorf("remove the container: %w: %s", gone, out))
-		}
-	}()
-	ready, stop := context.WithTimeout(ctx, prepare)
+	cut, stop := context.WithTimeout(ctx, prepare)
 	defer stop()
-	for _, step := range []struct {
-		what string
-		in   io.Reader
-		args []string
-	}{
-		{"create", nil, args},
-		{"start", nil, []string{"start", id}},
-		{"copy", bytes.NewReader(files), []string{"exec", "--interactive", id, "tar", "-xf", "-", "-C", "/work"}},
-		{"fetch", nil, []string{"exec", id, "sh", "-ec", plan.Fetch}},
-		{"cut the network", nil, []string{"network", "disconnect", "--force", "bridge", id}},
-	} {
-		if out, _, err := g.docker(ready, step.in, step.args...); err != nil {
-			return false, "", fmt.Errorf("%s: %w: %s", step.what, err, out)
-		}
+	if out, _, err := g.docker(cut, nil, "network", "disconnect", "--force", "bridge", id); err != nil {
+		return false, "", fmt.Errorf("cut the network: %w: %s", err, out)
 	}
 	limited, stop := context.WithTimeout(ctx, plan.Limit)
 	defer stop()
@@ -165,11 +146,72 @@ func (g *Gate) run(ctx context.Context, plan Plan, w *work.Work, tree string) (p
 	return false, out, nil
 }
 
+// container starts a container with the files in /work and the downloads in its home. It
+// still has network. The caller calls end, also after an error.
+func (g *Gate) container(ctx context.Context, plan Plan, files []byte, home string) (id string, end func() error, err error) {
+	id = "kturbine-check-" + strings.ToLower(rand.Text())
+	args := []string{
+		"create", "--name", id, "--rm", "--network", "bridge", "--user", "65532:65532", "--cap-drop", "ALL", "--read-only", "--security-opt", "no-new-privileges",
+		"--pids-limit", "2048", "--memory", g.Memory, "--memory-swap", g.Memory, "--cpus", g.CPUs, "--label", g.Label,
+		"--tmpfs", "/tmp:exec,mode=1777", "--tmpfs", "/home/check:exec,mode=1777", "--tmpfs", "/work:exec,mode=1777",
+		"--workdir", "/work", "--env", "HOME=/home/check",
+	}
+	for name, value := range plan.Env {
+		args = append(args, "--env", name+"="+value)
+	}
+	// The container only waits. Everything else runs in it with exec. It ends and goes
+	// away by itself, also when the engine has died.
+	life := prepare + plan.Limit + 10*time.Minute
+	args = append(args, "--entrypoint", "sleep", plan.Image, fmt.Sprint(int(life.Seconds())))
+	end = func() error {
+		late, stop := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		defer stop()
+		if out, _, gone := g.docker(late, nil, "rm", "--force", id); gone != nil && !strings.Contains(out, "No such container") {
+			return fmt.Errorf("remove the container: %w: %s", gone, out)
+		}
+		return nil
+	}
+	fetch, given := []string{"exec", id, "sh", "-ec", plan.Fetch}, io.Reader(nil)
+	if home != "" {
+		file, err := os.Open(home)
+		if err != nil {
+			return id, end, err
+		}
+		defer func() { _ = file.Close() }()
+		fetch, given = []string{"exec", "--interactive", id, "tar", "-xf", "-", "-C", "/home/check"}, file
+	}
+	ready, stop := context.WithTimeout(ctx, prepare)
+	defer stop()
+	for _, step := range []struct {
+		what string
+		in   io.Reader
+		args []string
+	}{
+		{"create", nil, args},
+		{"start", nil, []string{"start", id}},
+		{"copy", bytes.NewReader(files), []string{"exec", "--interactive", id, "tar", "-xf", "-", "-C", "/work"}},
+		{"fetch", given, fetch},
+	} {
+		if out, _, err := g.docker(ready, step.in, step.args...); err != nil {
+			return id, end, fmt.Errorf("%s: %w: %s", step.what, err, out)
+		}
+	}
+	return id, end, nil
+}
+
 // docker returns the end of what the command said.
 func (g *Gate) docker(ctx context.Context, in io.Reader, args ...string) (string, int, error) {
+	return g.dockerTo(ctx, in, nil, args...)
+}
+
+// dockerTo writes the command's output to a file, if there is one. What it complains about is returned.
+func (g *Gate) dockerTo(ctx context.Context, in io.Reader, to *os.File, args ...string) (string, int, error) {
 	cmd := exec.CommandContext(ctx, g.Docker, args...)
 	var out tail
 	cmd.Stdin, cmd.Stdout, cmd.Stderr, cmd.WaitDelay = in, &out, &out, time.Second
+	if to != nil {
+		cmd.Stdout = to
+	}
 	err := cmd.Run()
 	return strings.ToValidUTF8(string(out), "?"), cmd.ProcessState.ExitCode(), err
 }

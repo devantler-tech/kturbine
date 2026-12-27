@@ -424,9 +424,10 @@ func TestAStuckAgentFailed(t *testing.T) {
 		want Outcome
 		left bool
 	}{
-		"over":                 {err: fmt.Errorf("lane: %w", ErrStuck), want: Accepted},
-		"may still be running": {err: errors.Join(ErrStuck, ErrStillRunning), want: Held, left: true},
-		"the claim is lost":    {err: ErrStuck, lost: true, want: Held},
+		"over":                    {err: fmt.Errorf("lane: %w", ErrStuck), want: Accepted},
+		"used a tool that is off": {err: ErrOffLimits, want: Accepted},
+		"may still be running":    {err: errors.Join(ErrStuck, ErrStillRunning), want: Held, left: true},
+		"the claim is lost":       {err: ErrStuck, lost: true, want: Held},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()

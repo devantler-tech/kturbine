@@ -47,6 +47,8 @@ type Work struct {
 	Why     string `json:"why"`
 	What    string `json:"what"`
 	Problem string `json:"problem,omitempty"`
+	// Repeat marks a try of a merged change. It never leads to a draft.
+	Repeat bool `json:"repeat,omitempty"`
 
 	dir string
 }
@@ -92,8 +94,8 @@ func (s *Store) Collect(ctx context.Context, task cascade.Task, answer string) (
 	if err != nil {
 		return "", err
 	}
-	w := &Work{Repo: id[1], Issue: id[2], dir: dir}
-	if err := s.collect(ctx, w, answer); err != nil {
+	w := &Work{Repo: id[1], Issue: id[2], Repeat: task.Repeat != nil, dir: dir}
+	if err := s.collect(ctx, w, task.Repeat, answer); err != nil {
 		return "", errors.Join(err, os.RemoveAll(dir))
 	}
 	raw, err := json.Marshal(w)
@@ -125,24 +127,15 @@ func Save(workspace, name string, raw []byte) error {
 	return errors.Join(dir.Sync(), dir.Close())
 }
 
-func (s *Store) collect(ctx context.Context, w *Work, answer string) error {
+func (s *Store) collect(ctx context.Context, w *Work, repeat *cascade.Repeat, answer string) error {
 	patch, problem := parse(w, answer)
 	if problem != "" {
 		w.Problem = problem
 		return nil
 	}
-	if _, err := run(ctx, w.dir, nil, "clone", "--quiet", "--bare", "--depth", "1", "--single-branch", "--no-tags", s.URL(w.Repo), w.git()); err != nil {
+	if err := s.clone(ctx, w, repeat); err != nil {
 		return err
 	}
-	info := filepath.Join(w.git(), "info")
-	if err := errors.Join(os.MkdirAll(info, 0o700), os.WriteFile(filepath.Join(info, "attributes"), []byte(attributes), 0o600)); err != nil {
-		return err
-	}
-	base, err := w.Git(ctx, "rev-parse", "HEAD^{commit}")
-	if err != nil {
-		return err
-	}
-	w.Base = strings.TrimSpace(string(base))
 	if _, err := w.Git(ctx, "read-tree", w.Base); err != nil {
 		return err
 	}
@@ -159,6 +152,31 @@ func (s *Store) collect(ctx context.Context, w *Work, answer string) error {
 	}
 	w.Tree = strings.TrimSpace(string(tree))
 	w.Problem, err = s.judge(ctx, w)
+	return err
+}
+
+// clone gets the newest default branch, or for a repeat the commits it names, and sets the base.
+func (s *Store) clone(ctx context.Context, w *Work, repeat *cascade.Repeat) error {
+	base := "HEAD"
+	if repeat == nil {
+		if _, err := run(ctx, w.dir, nil, "clone", "--quiet", "--bare", "--depth", "1", "--single-branch", "--no-tags", s.URL(w.Repo), w.git()); err != nil {
+			return err
+		}
+	} else {
+		base = repeat.Base
+		if _, err := run(ctx, w.dir, nil, "init", "--quiet", "--bare", w.git()); err != nil {
+			return err
+		}
+		if _, err := w.Git(ctx, "fetch", "--quiet", "--depth", "1", "--no-tags", s.URL(w.Repo), base, repeat.Held.Commit); err != nil {
+			return err
+		}
+	}
+	info := filepath.Join(w.git(), "info")
+	if err := errors.Join(os.MkdirAll(info, 0o700), os.WriteFile(filepath.Join(info, "attributes"), []byte(attributes), 0o600)); err != nil {
+		return err
+	}
+	commit, err := w.Git(ctx, "rev-parse", base+"^{commit}")
+	w.Base = strings.TrimSpace(string(commit))
 	return err
 }
 
@@ -322,7 +340,7 @@ func (s *Store) judge(ctx context.Context, w *Work) (string, error) {
 }
 
 // Left lists the finished work an earlier process left, by task. It removes what
-// cannot have been published: unfinished answers and bad ones.
+// cannot have been published: unfinished answers, bad ones and repeats.
 func (s *Store) Left() (map[string][]string, error) {
 	dirs, err := filepath.Glob(filepath.Join(s.Dir, "work-*"))
 	if err != nil {
@@ -330,7 +348,7 @@ func (s *Store) Left() (map[string][]string, error) {
 	}
 	left := map[string][]string{}
 	for _, dir := range dirs {
-		if w, err := Load(dir); err == nil && w.Problem == "" && w.Tree != "" {
+		if w, err := Load(dir); err == nil && w.Problem == "" && w.Tree != "" && !w.Repeat {
 			left[w.Repo+"#"+w.Issue] = append(left[w.Repo+"#"+w.Issue], dir)
 		} else if err := os.RemoveAll(dir); err != nil {
 			return nil, err
