@@ -1,11 +1,13 @@
 package checks
 
 import (
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/devantler-tech/kturbine/cascade"
 	"github.com/devantler-tech/kturbine/work"
@@ -39,6 +41,7 @@ func repeated(t *testing.T) (origin string, task cascade.Task) {
 		t.Fatalf("%v: %s", err, out)
 	}
 	base := put(map[string]string{
+		"have": "1\n", "want": "1\n", // for fakeCluster
 		"app/go.mod":            "module example.invalid/app\n\ngo 1.27\n\nrequire github.com/google/uuid v1.6.0\n",
 		"app/go.sum":            "github.com/google/uuid v1.6.0 h1:NIvaJDMOsjHA8n1jAhLSgzrAzy1Hgr+hNrb57e+94F0=\ngithub.com/google/uuid v1.6.0/go.mod h1:TIyPZe4MgqvfeYDBFedMoGGpEw/LqOeaOT+nhxU+yHo=\n",
 		"app/sum/sum.go":        "package sum\n\n// Add adds.\nfunc Add(a, b int) int { return a - b }\n",
@@ -137,6 +140,44 @@ func TestABrokenCheckJudgesNobody(t *testing.T) {
 		if passed || (err != nil) != (want != "") || err != nil && !strings.Contains(err.Error(), want) {
 			t.Fatalf("%s: %v %v", body, passed, err)
 		}
+	}
+}
+
+// In a cluster the modules are downloaded once, and every check gets the same ones.
+func TestARepeatInACluster(t *testing.T) {
+	origin, task := repeated(t)
+	store := &work.Store{Dir: t.TempDir(), URL: func(string) string { return "file://" + origin }, MaxLines: 50, MaxFiles: 9}
+	merged, err := store.Merged(t.Context(), task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(token, []byte("secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakeCluster{t: t, pods: map[string]*fakePod{}, answer: func(*fakePod) string { return ended("0", "") }}
+	api := httptest.NewServer(fake)
+	defer api.Close()
+	cluster := &Cluster{API: api.URL, TokenFile: token, HTTP: api.Client(), Namespace: "n", Dir: t.TempDir(),
+		Memory: "1Gi", CPUs: "1", Disk: "1Gi", Slots: make(chan struct{}, 1), Pause: time.Millisecond}
+	files := httptest.NewServer(cluster)
+	defer files.Close()
+	cluster.Files = files.URL
+	gate := &Gate{Cluster: cluster}
+	task.Repeat.Modules = filepath.Join(t.TempDir(), "modules")
+	if err := gate.Download(t.Context(), *task.Repeat, merged, task.Repeat.Modules); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // fakeCluster looks at what the check downloads
+		if passed, said, err := gate.judge(t.Context(), *task.Repeat, merged, merged.Tree); !passed || err != nil {
+			t.Fatalf("%s %v", said, err)
+		}
+	}
+	if got := strings.Join(fake.log, ","); got != "fetch 1,rm,check 1,rm,check 1,rm" {
+		t.Fatal(got)
+	}
+	if left, _ := os.ReadDir(cluster.Dir); len(left) > 0 || len(cluster.shared) > 0 || len(cluster.Slots) > 0 {
+		t.Fatalf("left behind: %v %v", left, cluster.shared)
 	}
 }
 
