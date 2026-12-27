@@ -33,7 +33,7 @@ func (c *config) report(out io.Writer) error {
 			if r.Runs > 0 {
 				runs, worth = fmt.Sprintf("%.1f", float64(r.Runs)/float64(r.Accepted)), each(r.Worth, r).String()
 			}
-			if r.NoPrice != "" || r.Runs > 0 && r.Unmeasured == r.Runs {
+			if r.NoPrice != "" || r.NoTokens != "" {
 				worth = "?"
 			}
 			if r.Paid > 0 {
@@ -105,8 +105,8 @@ func suggest(kind string, choice cascade.Choice, results []records.Result) (stri
 		if r.NoPrice != "" {
 			return "", fmt.Errorf("listPrices has no %q", r.NoPrice)
 		}
-		if r.Runs > 0 && r.Unmeasured == r.Runs {
-			return "", fmt.Errorf("nobody said how many tokens %q used", option.Name)
+		if r.NoTokens != "" {
+			return "", fmt.Errorf("nobody said how many tokens %q used with %q", r.NoTokens, option.Name)
 		}
 		r.Name = option.Name
 		money, tokens = money || r.Paid > 0, tokens || r.Runs > 0

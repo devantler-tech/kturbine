@@ -65,6 +65,16 @@ func TestWhatAnAcceptedResultCosts(t *testing.T) {
 		}
 	}
 
+	// Nobody ever said what the large one used here, so the small one's figures say too little.
+	run("9", cascade.Rejected, "", []cascade.Attempt{{Step: small, Tokens: tokens}, {Step: large}}, large, small)
+	want = append(want, Result{Type: "fix", Name: "w", Steps: []cascade.Step{large, small}, Finished: 1, Runs: 2, Unmeasured: 1, Worth: 2 * 2300, NoTokens: "large"})
+	if got := b.Results(prices); !reflect.DeepEqual(got, want) {
+		t.Fatalf("got  %+v\nwant %+v", got, want)
+	}
+	if got := b.Results(map[string]Prices{"small": prices["small"]})[2].NoPrice; got != "large" {
+		t.Errorf("the price of %q is missing, not of the unmeasured one", got)
+	}
+
 	// It can be read while an engine writes it, up to the last whole line, and not written.
 	raw, err := os.ReadFile(path)
 	if err != nil {
