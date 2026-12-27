@@ -98,10 +98,12 @@ func TestOnlyTheWantedEffort(t *testing.T) {
 		said []string
 		want string // the error
 	}{
-		"the right one":         {[]string{served, ran}, ""},
-		"another one":           {[]string{served, "[lane] this turn ran at low effort"}, "ran at low"},
-		"an agent that says so": {[]string{served, "[lane] this turn ran at low effort", ran}, "ran at low"},
-		"nobody says":           {[]string{served, "I said: " + ran}, "does not say at which effort"},
+		"the right one":            {[]string{served, ran}, ""},
+		"another one":              {[]string{served, "[lane] this turn ran at low effort"}, "ran at low"},
+		"an agent that says so":    {[]string{served, "[lane] this turn ran at low effort", ran}, "ran at low"},
+		"two in one turn":          {[]string{served, "[lane] this turn ran at high, low effort"}, "ran at high, low"},
+		"a harness that is unsure": {[]string{served, "[lane] this turn ran at unknown effort"}, "ran at unknown"},
+		"nobody says":              {[]string{served, "I said: " + ran}, "does not say at which effort"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := &fake{states: []string{"WORKING", "COMPLETED"}, history: tc.said}
@@ -115,9 +117,11 @@ func TestOnlyTheWantedEffort(t *testing.T) {
 			}
 		})
 	}
-	f := &fake{states: []string{"COMPLETED"}}
-	if _, _, err := start(t, f).Run(context.Background(), "r", cascade.Step{Lane: "a", Model: "m"}, cascade.Task{}, ""); err == nil || len(f.seen()) != 0 {
-		t.Fatalf("no effort: %v, %v", err, f.seen())
+	for _, effort := range []string{"", Unknown} {
+		f := &fake{states: []string{"COMPLETED"}}
+		if _, _, err := start(t, f).Run(context.Background(), "r", cascade.Step{Lane: "a", Model: "m", Effort: effort}, cascade.Task{}, ""); err == nil || len(f.seen()) != 0 {
+			t.Fatalf("effort %q: %v, %v", effort, err, f.seen())
+		}
 	}
 }
 

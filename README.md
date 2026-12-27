@@ -78,7 +78,7 @@ An agent has one fixed model and one fixed level, so each pair needs a lane of i
 finished tasks whose result has to be accepted.
 
 The options take turns: the next task goes to the one with the fewest finished tasks of that type. The records say how many that are, so
-a restart changes nothing. Held and lost runs don't count. So an option that is always held keeps its turn until somebody repairs it or
+a restart changes nothing. Held and lost runs don't count, and a run that could not start is held. So an option that is always held keeps its turn until somebody repairs it or
 takes it out of the settings. An option with another lane, model or level is a new one and starts from zero.
 
 ## What became of the drafts
@@ -97,6 +97,9 @@ The harness has to say which model answered, in a line such as `[lane] this turn
 another model, the session is ended and the task held. The same goes for the reasoning level, with the line
 `[lane] this turn ran at <level> effort`. If the harness writes no such lines, an agent could write them
 itself. So only use a lane whose harness is known to write both.
+
+For Claude the level is the one that was asked for, because the provider's answer names none. It does not prove how hard the model
+thought. If the harness can't tell the level, it writes `unknown`, and the task is held.
 
 A third line says what the session used, with the reasoning as part of the output:
 `[lane] this turn used <n> input, <n> cached, <n> written, <n> output tokens`. It goes into the records. Without it the

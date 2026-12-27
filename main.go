@@ -274,7 +274,7 @@ func (c *config) choice(choice cascade.Choice) error {
 			if step.Model == "" {
 				return fmt.Errorf("lane %q needs its model", step.Lane)
 			}
-			if !effort.MatchString(step.Effort) {
+			if !effort.MatchString(step.Effort) || step.Effort == kagent.Unknown {
 				return fmt.Errorf("lane %q needs its effort, the reasoning level, such as high", step.Lane)
 			}
 			if strings.Contains(strings.ToLower(step.Model), "fable") {

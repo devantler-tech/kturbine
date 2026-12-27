@@ -148,7 +148,7 @@ func (c *Client) Run(ctx context.Context, run string, step cascade.Step, task ca
 	if step.Model == "" || strings.Contains(strings.ToLower(step.Model), "fable") {
 		return "", nil, fmt.Errorf("lane %s may not run with model %q", step.Lane, step.Model)
 	}
-	if step.Effort == "" {
+	if step.Effort == "" || step.Effort == Unknown {
 		return "", nil, fmt.Errorf("lane %s may not run without a reasoning level", step.Lane)
 	}
 	if Claude(step.Model) && !c.Alone[step.Lane] {

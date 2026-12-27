@@ -450,6 +450,7 @@ func TestBadChoices(t *testing.T) {
 		"and its steps":            options(0, map[string]any{"name": "a"}),
 		"needs its effort":         choice(map[string]any{"lane": "plan", "model": "m"}),
 		"such as high":             options(0, option("a", "plan", "m", "very high")),
+		`"plan" needs its effort`:  options(0, option("a", "plan", "m", "unknown")),
 		"Fable":                    options(0, option("a", "plan", "claude-FABLE-5", "high")),
 		"above 0 and up to 1":      options(0, a, c),
 		"several options need":     options(1.1, a, c),

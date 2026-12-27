@@ -18,6 +18,9 @@ const alone = "\n\nWork alone: do not use the tools Agent, Task, Skill or Workfl
 // skill can start a sub-agent too.
 var helpers = []string{"Agent", "Task", "Skill", "Workflow"}
 
+// Unknown is what the harness writes when it can't tell the reasoning level. No step may ask for it.
+const Unknown = "unknown"
+
 // The harness writes these lines itself, from what the provider answered. An agent
 // can add one, but not take the harness's away, and every one of them has to fit.
 var (
