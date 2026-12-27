@@ -204,6 +204,12 @@ func TestARepeatNobodyCouldJudge(t *testing.T) {
 	if err != nil || !strings.Contains(out, "Removed for all options: o/r#70\n") {
 		t.Fatalf("%v\n%s", err, out)
 	}
+	// With another text it is another task, and the limit for one task counts from zero.
+	b.model = "m"
+	changed := strings.Replace(string(must(os.ReadFile(list))), "Count to two", "Please count to two", 1)
+	if _, err := b.start(t, "-repeat", b.file(t, "changed", changed)); err != nil || b.asked != 5 {
+		t.Fatalf("%v, asked %d times", err, b.asked)
+	}
 }
 
 func TestOurOwnLimitCountsForNobody(t *testing.T) {

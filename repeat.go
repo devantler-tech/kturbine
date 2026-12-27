@@ -188,15 +188,16 @@ func (c *config) repeat(ctx context.Context, out io.Writer, engine cascade.Engin
 	engine.Renew = func(string) error { return nil }
 	engine.Publish = func(context.Context, cascade.Task, string) (string, error) { return "", nil }
 
-	var code atomic.Pointer[string] // the directory of the running task
+	var code atomic.Pointer[string]                                        // the directory of the running task
+	files := map[string]string{"/source": "source", "/modules": "modules"} // nothing else of it is handed out
 	listener, err := net.Listen("tcp", c.Repeat.Listen)
 	if err != nil {
 		return err
 	}
 	server := &http.Server{ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 5 * time.Second, MaxHeaderBytes: 8 << 10,
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			dir, name := code.Load(), strings.TrimPrefix(r.URL.Path, "/")
-			if dir == nil || r.Method != http.MethodGet || name != "source" && name != "modules" {
+			dir, name := code.Load(), files[r.URL.Path]
+			if dir == nil || r.Method != http.MethodGet || name == "" {
 				http.NotFound(w, r)
 				return
 			}
