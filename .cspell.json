@@ -57,6 +57,7 @@
     "signingkey",
     "staticcheck",
     "summarised",
+    "synctest",
     "testdata",
     "textconv",
     "tlds",
