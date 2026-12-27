@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/devantler-tech/kturbine/cascade"
@@ -323,24 +324,26 @@ func TestEveryCallGetsAFreshToken(t *testing.T) {
 }
 
 func TestAHealthyClaimOutlivesOneLease(t *testing.T) {
-	c, err := open(t.TempDir(), func(string, ...string) (string, int, error) {
-		return strings.Repeat("5", 40), 0, nil
-	}, 100*time.Millisecond, 500*time.Millisecond)
-	if err != nil {
-		t.Fatal(err)
-	}
-	held, proof, err := c.Claim(context.Background(), task)
-	if err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-held.Done():
-		t.Fatalf("a renewed claim ended the work: %v", context.Cause(held))
-	case <-time.After(1200 * time.Millisecond):
-	}
-	if err := errors.Join(c.Free(proof), c.Close()); err != nil {
-		t.Fatal(err)
-	}
+	synctest.Test(t, func(t *testing.T) { // with its own clock, so a busy computer changes nothing
+		c, err := open(t.TempDir(), func(string, ...string) (string, int, error) {
+			return strings.Repeat("5", 40), 0, nil
+		}, 20*time.Minute, lease)
+		if err != nil {
+			t.Fatal(err)
+		}
+		held, proof, err := c.Claim(context.Background(), task)
+		if err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-held.Done():
+			t.Fatalf("a renewed claim ended the work: %v", context.Cause(held))
+		case <-time.After(3 * lease):
+		}
+		if err := errors.Join(c.Free(proof), c.Close()); err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 func TestNoTokenReachesAnAnswer(t *testing.T) {
