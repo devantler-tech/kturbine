@@ -21,14 +21,14 @@ type fakeRunner struct {
 	claim    string
 }
 
-func (f *fakeRunner) Run(_ context.Context, run string, step Step, task Task, evidence string) (string, error) {
+func (f *fakeRunner) Run(_ context.Context, run string, step Step, task Task, evidence string) (string, *Tokens, error) {
 	f.claim = task.Claim
 	f.evidence = append(f.evidence, evidence)
 	if err := f.fail[step.Lane]; err != nil {
-		return "", err
+		return "", nil, err
 	}
 	_, err := f.ledger.Reserve(run, step.Lane, f.cost[step.Lane])
-	return step.Lane, err
+	return step.Lane, &Tokens{Output: int64(len(step.Lane))}, err
 }
 
 type fakeGate struct {
@@ -90,6 +90,9 @@ func TestCascade(t *testing.T) {
 			}
 			if len(runner.evidence) == 2 && runner.evidence[1] != "failed: cheap" {
 				t.Fatalf("the second model was not told what failed: %q", runner.evidence)
+			}
+			if len(log[0].Steps) != 2 || len(log[1].Steps) != 2 || (got.Cost > 0) != (got.Attempts[0].Tokens != nil) {
+				t.Fatalf("a record without its steps or tokens: %+v", log)
 			}
 			if len(log) != 2 || log[0].Outcome != Started || log[1].Outcome != tc.want || (log[1].Pull == "o/r#1") != (tc.want == Accepted) {
 				t.Fatalf("records %+v", log)

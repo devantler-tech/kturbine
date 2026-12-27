@@ -24,7 +24,8 @@ type bench struct {
 
 	mu     sync.Mutex
 	asked  int
-	model  string   // what the harness says has answered
+	model  string // what the harness says has answered
+	effort string
 	writes []string // what GitHub was asked to change
 	deaf   int      // how often it will not say what became of a branch
 	// With this, a session works until it is cancelled, and says here that it began.
@@ -44,7 +45,7 @@ func (b *bench) file(t *testing.T, name, text string) string {
 }
 
 func newBench(t *testing.T) *bench {
-	b := &bench{dir: t.TempDir(), model: "m"}
+	b := &bench{dir: t.TempDir(), model: "m", effort: "high"}
 	if err := os.MkdirAll(b.path("origin/o/r"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +92,7 @@ func newBench(t *testing.T) *bench {
 			call()
 		}
 		text, _ := json.Marshal("=== RESULT ===\ntitle: fix: count to two\nwhy: It stopped at one.\nwhat: It goes on.\n=== PATCH ===\ndiff --git a/count b/count\n--- a/count\n+++ b/count\n@@ -1 +1 @@\n-one\n+two\n=== END ===")
-		_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","result":{"task":{"id":"s","status":{"state":"TASK_STATE_COMPLETED"},"artifacts":[{"parts":[{"text":"[lane] the run starts on `+b.model+`\nI will look at the file."}]},{"parts":[{"text":%s}]}]}}}`, text)
+		_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","result":{"task":{"id":"s","status":{"state":"TASK_STATE_COMPLETED"},"artifacts":[{"parts":[{"text":"[lane] the run starts on `+b.model+`\n`+b.level()+`\n[lane] this turn used 1 input, 2 cached, 3 written, 4 output tokens\nI will look at the file."}]},{"parts":[{"text":%s}]}]}}}`, text)
 	}))
 	t.Cleanup(agents.Close)
 	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -116,7 +117,7 @@ func newBench(t *testing.T) *bench {
 	t.Cleanup(hub.Close)
 	b.config = map[string]any{
 		"state": b.path("state"), "stop": b.path("stop"), "sessionMinutes": 1, "maxLines": 20, "maxFiles": 2,
-		"workflows": map[string]any{"fix": map[string]any{"name": "single", "steps": []any{map[string]any{"lane": "plan", "model": "m"}}}},
+		"workflows": map[string]any{"fix": choice(map[string]any{"lane": "plan", "model": "m", "effort": "high"})},
 		"lanes":     map[string]any{"plan": map[string]any{"agent": "ns/a", "runsPerDay": 5, "runsPerTask": 2}},
 		"kagent":    map[string]any{"url": agents.URL},
 		"github":    map[string]any{"api": hub.URL, "clone": "file://" + b.path("origin") + "/", "tokenFile": b.file(t, "token", "t\n")},
@@ -349,11 +350,10 @@ func TestBadSettings(t *testing.T) {
 		"lanes.plan.runsPerDay": {0, "both limits"},
 		"lanes.plan.runsPerDai": {1, "unknown field"},
 		"lanes.a/b":             {map[string]any{"agent": "x", "runsPerDay": 1, "runsPerTask": 1}, "plain name"},
-		"workflows.fix.steps":   {[]any{map[string]any{"lane": "other"}}, "no lane"},
+		"workflows.fix":         {choice(map[string]any{"lane": "other"}), "no lane"},
 		"lanes.plan.paid":       {map[string]any{"model": "m"}, "needs the meter"},
 		"meter":                 {map[string]any{"listen": "127.0.0.1:0"}, "needs the meter"},
 		"lanes.plan.subAgents":  {"on", "can only be off"},
-		"workflows.fix":         {map[string]any{"steps": []any{map[string]any{"lane": "plan", "model": "claude-FABLE-5"}}}, "Fable"},
 	} {
 		undo := set(keys, tc.value)
 		if _, err := b.start(t, "-create"); err == nil || !strings.Contains(err.Error(), tc.want) {
@@ -368,7 +368,7 @@ func TestBadSettings(t *testing.T) {
 		}
 		undo()
 	}
-	undo := set("workflows.fix.steps", []any{map[string]any{"lane": "plan"}})
+	undo := set("workflows.fix", choice(map[string]any{"lane": "plan"}))
 	if _, err := b.start(t, "-create"); err == nil || !strings.Contains(err.Error(), "needs its model") {
 		t.Errorf("no model: %v", err)
 	}
@@ -398,9 +398,9 @@ func TestAClaudeLaneNeedsItsSubAgentsOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.model = "claude-opus-5-6"
-	b.config["workflows"] = map[string]any{"fix": map[string]any{"name": "single", "steps": []any{map[string]any{"lane": "plan", "model": b.model}}}}
+	b.config["workflows"] = map[string]any{"fix": choice(map[string]any{"lane": "plan", "model": b.model, "effort": "high"})}
 	task := b.file(t, "task", good)
-	step := b.config["workflows"].(map[string]any)["fix"].(map[string]any)["steps"].([]any)[0].(map[string]any)
+	step := b.config["workflows"].(map[string]any)["fix"].(map[string]any)["options"].([]any)[0].(map[string]any)["steps"].([]any)[0].(map[string]any)
 	for _, model := range []string{"opus", "Sonnet", "haiku", b.model} {
 		step["model"] = model
 		if _, err := b.start(t, "-task", task); err == nil || !strings.Contains(err.Error(), "subAgents: off") {
@@ -429,4 +429,87 @@ func TestAnotherModelHoldsTheTask(t *testing.T) {
 	if got := b.read("claimed"); got != "acquire retire" {
 		t.Fatalf("claims: %s", got)
 	}
+}
+
+// choice is a type of task with one option of these steps.
+func choice(steps ...any) map[string]any {
+	return map[string]any{"options": []any{map[string]any{"name": "single", "steps": steps}}}
+}
+
+func TestBadChoices(t *testing.T) {
+	b := newBench(t)
+	b.config["lanes"].(map[string]any)["other"] = b.config["lanes"].(map[string]any)["plan"]
+	option := func(name, lane, model, effort string) any {
+		return map[string]any{"name": name, "steps": []any{map[string]any{"lane": lane, "model": model, "effort": effort}}}
+	}
+	options := func(accepted float64, all ...any) any { return map[string]any{"accepted": accepted, "options": all} }
+	a, c := option("a", "plan", "m", "high"), option("c", "other", "m", "low")
+	for want, value := range map[string]any{
+		"needs an option":          options(0.5),
+		"needs a name":             options(0, option("", "plan", "m", "high")),
+		"and its steps":            options(0, map[string]any{"name": "a"}),
+		"needs its effort":         choice(map[string]any{"lane": "plan", "model": "m"}),
+		"such as high":             options(0, option("a", "plan", "m", "very high")),
+		`"plan" needs its effort`:  options(0, option("a", "plan", "m", "unknown")),
+		"Fable":                    options(0, option("a", "plan", "claude-FABLE-5", "high")),
+		"above 0 and up to 1":      options(0, a, c),
+		"several options need":     options(1.1, a, c),
+		`"a" and "b" are the same`: options(1, a, option("b", "plan", "m", "high")),
+		`"a" and "a" are the same`: options(1, a, option("a", "other", "m", "high")),
+	} {
+		b.config["workflows"] = map[string]any{"fix": value}
+		if _, err := b.start(t, "-create"); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", want, err)
+		}
+	}
+	b.config["workflows"] = map[string]any{"fix": options(0.7, a, c)}
+	if _, err := b.start(t, "-create"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAnotherEffortHoldsTheTask(t *testing.T) {
+	for said, want := range map[string]string{"low": "high effort, but it ran at low", "": "at which effort"} {
+		b := newBench(t)
+		b.effort = said
+		if _, err := b.start(t, "-create"); err != nil {
+			t.Fatal(err)
+		}
+		out, _ := b.start(t, "-task", b.file(t, "task", good), "-draft")
+		if !strings.Contains(out, `"outcome": "held"`) || !strings.Contains(out, want) || len(b.writes) != 0 {
+			t.Fatalf("GitHub was asked to change %q\n%s", b.writes, out)
+		}
+	}
+}
+
+// Every start is a new process, so the turns come from the records.
+func TestOptionsTakeTurns(t *testing.T) {
+	b := newBench(t)
+	b.config["workflows"] = map[string]any{"fix": map[string]any{"accepted": 0.7, "options": []any{
+		map[string]any{"name": "a", "steps": []any{map[string]any{"lane": "plan", "model": "m", "effort": "high"}}},
+		map[string]any{"name": "b", "steps": []any{map[string]any{"lane": "plan", "model": "m", "effort": "low"}}},
+	}}}
+	if _, err := b.start(t, "-create"); err != nil {
+		t.Fatal(err)
+	}
+	task := b.file(t, "task", good)
+	out, err := b.start(t, "-task", task)
+	if err != nil || !strings.Contains(out, `"workflow": "a"`) || !strings.Contains(out, `"effort": "high"`) || !strings.Contains(out, `"output": 4`) {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	// The held run was no turn. One that finished is.
+	raw, _ := os.ReadFile(b.path("state/records"))
+	b.file(t, "state/records", string(raw)+`{"run":{"task":"o/r#1","type":"fix","steps":[{"lane":"plan","model":"m","effort":"high"}],"outcome":"rejected"}}`+"\n")
+	b.effort = "low"
+	if out, err = b.start(t, "-task", task); err != nil || !strings.Contains(out, `"workflow": "b"`) || !strings.Contains(out, "shown only") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+// level is the harness's line about its effort, if it writes one.
+func (b *bench) level() string {
+	if b.effort == "" {
+		return ""
+	}
+	return "[lane] this turn ran at " + b.effort + " effort"
 }

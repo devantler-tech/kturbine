@@ -92,10 +92,10 @@ type agent struct {
 	runs  int
 }
 
-func (a *agent) Run(ctx context.Context, run string, step cascade.Step, task cascade.Task, evidence string) (workspace string, err error) {
+func (a *agent) Run(ctx context.Context, run string, step cascade.Step, task cascade.Task, evidence string) (workspace string, _ *cascade.Tokens, err error) {
 	done, err := a.meter.OpenRun(step.Lane, run)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	defer func() { err = errors.Join(err, done()) }()
 	prompt := task.ID + "\n" + task.Prompt + "\n" + evidence + strings.Repeat(" context", 5000)
@@ -106,19 +106,19 @@ func (a *agent) Run(ctx context.Context, run string, step cascade.Step, task cas
 	raw, _ := json.Marshal(body)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.url+"/lanes/"+step.Lane+"/v1/"+path, bytes.NewReader(raw))
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	stream, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("HTTP %d: %s", resp.StatusCode, bytes.TrimSpace(stream))
+		return "", nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, bytes.TrimSpace(stream))
 	}
 	fix := ""
 	for line := range strings.Lines(string(stream)) {
@@ -134,7 +134,7 @@ func (a *agent) Run(ctx context.Context, run string, step cascade.Step, task cas
 	}
 	a.runs++
 	workspace = filepath.Join(a.dir, fmt.Sprint(a.runs))
-	return workspace, write(workspace, map[string]string{"go.mod": "module task\n\ngo 1.27\n", "f.go": "package task\n\n" + fix + "\n"})
+	return workspace, nil, write(workspace, map[string]string{"go.mod": "module task\n\ngo 1.27\n", "f.go": "package task\n\n" + fix + "\n"})
 }
 
 func write(dir string, files map[string]string) error {

@@ -179,3 +179,42 @@ func TestTheLaterLookReplacesTheFirst(t *testing.T) {
 		t.Fatalf("%+v", open)
 	}
 }
+
+// Held and lost runs, other types and a second try of the same task are no turn.
+func TestTheOptionWithTheFewestFinishedTasksIsNext(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "book")
+	b, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	option := func(name, effort string) cascade.Workflow {
+		return cascade.Workflow{Name: name, Steps: []cascade.Step{{Lane: "l", Model: "m", Effort: effort}}}
+	}
+	options := []cascade.Workflow{option("a", "low"), option("b", "high")}
+	for i, tc := range []struct {
+		task, kind string
+		option     cascade.Workflow
+		outcome    cascade.Outcome
+		next       string
+	}{
+		{"1", "fix", options[0], cascade.Held, "a"},
+		{"1", "fix", options[0], cascade.Lost, "a"},
+		{"1", "feat", options[0], cascade.Accepted, "a"},
+		{"1", "fix", options[0], cascade.Rejected, "b"},
+		{"1", "fix", options[0], cascade.Accepted, "b"},
+		{"2", "fix", option("b", "max"), cascade.Accepted, "b"}, // what b was before
+		{"2", "fix", option("old name", "high"), cascade.Accepted, "a"},
+		{"3", "fix", options[1], cascade.Accepted, "a"},
+		{"4", "fix", options[0], cascade.Accepted, "a"},
+	} {
+		if err := errors.Join(b.Add(cascade.Record{Task: tc.task, Type: tc.kind, Workflow: tc.option.Name, Steps: tc.option.Steps, Outcome: tc.outcome}), b.Close()); err != nil {
+			t.Fatal(err)
+		}
+		if b, err = Open(path); err != nil {
+			t.Fatal(err)
+		}
+		if got := b.Next("fix", options).Name; got != tc.next {
+			t.Fatalf("after %d: %s is next, not %s", i, got, tc.next)
+		}
+	}
+}

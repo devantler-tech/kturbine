@@ -118,6 +118,28 @@ func (b *Book) Judge(v Verdict) error {
 	return b.write(line{Verdict: &v})
 }
 
+// Next returns the option whose turn it is for a type of task: the one with the fewest
+// finished tasks of that type, and of those the first. A held or lost run finished nothing.
+// An option is its steps, so a new model or level starts from nothing under any name.
+func (b *Book) Next(kind string, options []cascade.Workflow) cascade.Workflow {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.MinFunc(options, func(x, y cascade.Workflow) int {
+		return cmp.Compare(b.finished(kind, x.Steps), b.finished(kind, y.Steps))
+	})
+}
+
+// finished needs the lock. Trying a task again does not make it two.
+func (b *Book) finished(kind string, steps []cascade.Step) int {
+	tasks := map[string]bool{}
+	for _, l := range b.lines {
+		if r := l.Run; r != nil && r.Type == kind && slices.Equal(r.Steps, steps) && (r.Outcome == cascade.Accepted || r.Outcome == cascade.Rejected) {
+			tasks[r.Task] = true
+		}
+	}
+	return len(tasks)
+}
+
 // Unfinished lists the runs that have a start and no end. Before the first run,
 // these are the ones an earlier process lost.
 func (b *Book) Unfinished() []cascade.Record {

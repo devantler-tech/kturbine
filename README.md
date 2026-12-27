@@ -1,6 +1,7 @@
 # KTurbine
 
-KTurbine runs a coding task on [kagent](https://kagent.dev) with the workflow that gives an accepted result for the least money.
+KTurbine runs a coding task on [kagent](https://kagent.dev), to find and use the model and reasoning level that give an accepted
+result for the least money.
 A cheaper model works first. A stronger one works once, only if the repository's own checks fail. Paid model calls
 stop before they cross a budget.
 
@@ -22,14 +23,15 @@ repositories, scripts and agents, and other set-ups need changes in the code.
   if it is lost. A task's ID is `owner/repository#number`. Its directory belongs to one engine and has to outlive the process.
   GitHub App tokens last an hour, so `Script` asks for one before every call.
 - `cascade`: the workflow itself.
-- `kagent`: runs a step as a kagent session, and checks which model answered. See below.
+- `kagent`: runs a step as a kagent session, and checks which model answered and at which reasoning level. See below.
 - `work`: turns an agent's answer into a Git tree. Nothing of it is checked out on the engine's computer. It refuses changes
   that are too large, that are no plain files or no pure `git diff` output, or that touch what agents and checks do (`.github`, `AGENTS.md`).
 - `checks`: runs the repository's own checks on that tree in a container without network, rights or credentials, with Docker or in the
   engine's own cluster. See below. If
   they also fail without the change, nobody has judged it, and the task is held.
 - `draft`: commits exactly the checked tree through GitHub's API, reads it back, and opens a draft pull request.
-- `records`: every run's start and end, and later what became of its draft.
+- `records`: every run's start and end with its models, levels and tokens, and later what became of its draft. They also say whose
+  turn it is.
 - `main.go`: the program that joins the parts, and runs the meter when a lane costs money per call.
 - `network`: shows in a throwaway cluster that a paid agent reaches its model through the meter only. `rules.yaml` has the
   network rules a paid lane needs.
@@ -52,6 +54,33 @@ The agent is told the repository and the issue's number, but not the issue's tex
 While something of the last start is not over, it tries again every minute and starts nothing new. If you stop it, start
 it again within two hours, or the claim lapses.
 
+## Options for a type of task
+
+Each type of task has one or more options in the settings. An option is one step, or two: the second works only if the checks of the
+first fail. A step names its lane, its model and its reasoning level (`effort`). All three are required.
+
+```json
+"workflows": {
+  "fix": {
+    "accepted": 0.8,
+    "options": [
+      {"name": "small-high", "steps": [{"lane": "small-high", "model": "model-a", "effort": "high"}]},
+      {"name": "small-then-large", "steps": [
+        {"lane": "small-low", "model": "model-a", "effort": "low"},
+        {"lane": "large-medium", "model": "model-b", "effort": "medium"}
+      ]}
+    ]
+  }
+}
+```
+
+An agent has one fixed model and one fixed level, so each pair needs a lane of its own. With several options, `accepted` is the share of
+finished tasks whose result has to be accepted.
+
+The options take turns: the next task goes to the one with the fewest finished tasks of that type. The records say how many that are, so
+a restart changes nothing. Held and lost runs don't count, and a run that could not start is held. So an option that is always held keeps its turn until somebody repairs it or
+takes it out of the settings. An option with another lane, model or level is a new one and starts from zero.
+
 ## What became of the drafts
 
 `-judge` looks up every draft that is due and records it as kept, repaired or closed. Run it once a day. It only reads from GitHub.
@@ -62,11 +91,19 @@ A draft counts as repaired if its issue was opened again, or if a merged pull re
 its issue and its title starts with `fix` or `revert`. A repair that names neither is not seen. While the engine works, the
 records are locked and the command fails.
 
-## The model has to be the right one
+## The model and its level have to be the right ones
 
 The harness has to say which model answered, in a line such as `[lane] this turn was served by <model>`. Without it, or with
-another model, the session is ended and the task held. If the harness writes no such line, an agent could write it
-itself. So only use a lane whose harness is known to write it.
+another model, the session is ended and the task held. The same goes for the reasoning level, with the line
+`[lane] this turn ran at <level> effort`. If the harness writes no such lines, an agent could write them
+itself. So only use a lane whose harness is known to write both.
+
+For Claude the level is the one that was asked for, because the provider's answer names none. It does not prove how hard the model
+thought. If the harness can't tell the level, it writes `unknown`, and the task is held.
+
+A third line says what the session used, with the reasoning as part of the output:
+`[lane] this turn used <n> input, <n> cached, <n> written, <n> output tokens`. It goes into the records. Without it the
+task goes on, but the attempt can't be compared.
 
 Claude Code's line does not cover sub-agents, so a lane with a Claude model only starts with `"subAgents": "off"` in its
 settings. The agent is then told to work alone, and the session ends at its first call of the tools Agent, Task, Skill or Workflow.
