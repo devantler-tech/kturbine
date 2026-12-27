@@ -136,7 +136,7 @@ merged, from the commit before. [The design](docs/design.md#comparing-options) h
 ```
 
 `dir` is the folder of the Go module, and the packages in `check` start there. The paths in `held` start at the top of the repository.
-Tests in `skip` can't pass in the check image even with the merged change. The repository has to be public. A merged change that
+Tests in `skip` can't pass in the check image, or not every time, even with the merged change. The repository has to be public. A merged change that
 touches a file no agent may change, such as `go.mod`, can't be repeated.
 
 [tasks/fix.json](tasks/fix.json) is the list for bug fixes: 30 tasks, in the order they run.

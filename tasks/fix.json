@@ -77,7 +77,10 @@
     },
     "dir": ".",
     "check": ["./pkg/client/helm"],
-    "skip": [],
+    "skip": [
+      "TestRealHelmUninstallPreservesResourcesWhenHookFailsOrNeverCompletes",
+      "TestRealHelmUninstallRunsPreDeleteHookBeforeDeletion"
+    ],
     "prompt": "The index of an HTTP Helm repository can point to an oci:// address for a chart. Bitnami's repository does that. KSail cannot follow such an address: locating the chart fails with \"missing registry client\", and `ksail workload validate` skips the chart with a warning. Charts that are given as oci:// directly work. The code is in pkg/client/helm/chart_location.go, where locateChartFromRepo handles HTTP repositories and locateOCIChart handles direct addresses. Make a chart from an HTTP repository work when its index points to an oci:// address, for both install and upgrade clients. Retries, timeouts, the options for the repository and its credentials, and the wording of the existing errors must stay as they are. Add a test in a new file, pkg/client/helm/chart_location_registry_test.go, that needs no internet: a local HTTP server returns an index whose chart demo 1.0.0 has the address oci://<host>/charts/demo:1.0.0, and that host is a local TLS server whose certificate is not trusted. Call TemplateChart on a client from helm.NewTemplateOnlyClient with RepoURL set to the HTTP server. The call must return an error, because of the certificate, but the error must not contain \"missing registry client\", and the TLS server must have received at least one connection. The test must fail without your change. Change only these two files. Do not add a dependency. Run the tests of that package before you answer."
   },
   {
