@@ -125,7 +125,7 @@ func TestOnlyTheWantedEffort(t *testing.T) {
 	}
 }
 
-func TestTheTokensAreTheHarnesss(t *testing.T) {
+func TestTokensComeFromTheHarness(t *testing.T) {
 	const served, line = "[lane] this turn was served by m\n[lane] this turn ran at high effort", "[lane] this turn used 1 input, 20 cached, 3 written, 40 output tokens"
 	want := cascade.Tokens{Input: 1, Cached: 20, Written: 3, Output: 40}
 	for name, tc := range map[string]struct {
