@@ -341,6 +341,8 @@ func TestASessionEndsEvenWhenTheEngineIsToldToStop(t *testing.T) {
 func TestWhatIsNotStuck(t *testing.T) {
 	for name, spoil := range map[string]func(*fake, *Client){
 		"it never got its place": func(f *fake, _ *Client) { f.silent = true },
+		"no model is named":      func(f *fake, _ *Client) { f.history = []string{"I look.", "[lane] this turn ran at high effort"} },
+		"no level is named":      func(f *fake, _ *Client) { f.history = []string{"I look.", "[lane] this turn was served by m"} },
 		"its calls were refused": func(_ *fake, c *Client) {
 			c.Open = func(string, string) (func() error, error) { return func() error { return errors.New("refused") }, nil }
 		},

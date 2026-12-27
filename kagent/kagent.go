@@ -51,11 +51,6 @@ type Client struct {
 	busy sync.Map
 }
 
-type turn struct {
-	Role  string `json:"role"`
-	Parts []part `json:"parts"`
-}
-
 type a2aTask struct {
 	ID     string `json:"id"`
 	Status struct {
@@ -64,7 +59,10 @@ type a2aTask struct {
 			Parts []part `json:"parts"`
 		} `json:"message"`
 	} `json:"status"`
-	History   []turn `json:"history"`
+	History []struct {
+		Role  string `json:"role"`
+		Parts []part `json:"parts"`
+	} `json:"history"`
 	Artifacts []struct {
 		Parts []part `json:"parts"`
 	} `json:"artifacts"`
@@ -213,8 +211,8 @@ func (c *Client) session(ctx context.Context, agent, run string, step cascade.St
 		if left := c.forget(step.Lane); trouble != nil || left != nil {
 			return done, errors.Join(err, trouble, left)
 		}
-		// An agent that never wrote a word may have waited for its place, and says nothing about its model.
-		if errors.Is(err, errLimit) && ctx.Err() == nil && done.Status.State == "TASK_STATE_WORKING" && done.wrote() {
+		// Without both lines nobody knows which model got stuck, or if the agent only waited for its place.
+		if errors.Is(err, errLimit) && ctx.Err() == nil && done.Status.State == "TASK_STATE_WORKING" && len(done.models()) > 0 && len(done.efforts()) > 0 {
 			err = fmt.Errorf("%w: %w", cascade.ErrStuck, err)
 		}
 		return done, err

@@ -70,11 +70,6 @@ func (c *Client) fits(t a2aTask, step cascade.Step) error {
 	return nil
 }
 
-// wrote says if anything has come from the agent or its harness.
-func (t a2aTask) wrote() bool {
-	return len(t.Artifacts) > 0 || slices.ContainsFunc(t.History, func(m turn) bool { return m.Role == "ROLE_AGENT" })
-}
-
 // said returns the lines the harness marked as its own. An agent can write one too. What
 // the engine sent and what tools returned does not count. A session can be very long, so
 // this is a plain search, and only what it finds is looked at more closely.

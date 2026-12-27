@@ -106,7 +106,8 @@ also while the engine works. It changes nothing: a new choice is a reviewed chan
   option's dearest run that is known.
 - **Waiting** tasks have a draft without a verdict.
 - **Held** and **lost** are runs. They say nothing about a model. An agent that began and ran out of time is not held: that is a failed
-  attempt, like an unusable answer. One that never wrote a word is held, because it may only have waited for its place.
+  attempt, like an unusable answer. It is held if its harness had not yet named the model and the level, because then nobody knows
+  which model got stuck. A harness that names them only at the end, as for Codex, never shows a stuck agent as failed.
 
 It suggests the cheapest option that reaches `accepted`, and nothing while one of the options has fewer than 30 finished tasks. A failure is
 known at once and a kept draft only after 7 days, so the accepted share starts too low and never too high.
