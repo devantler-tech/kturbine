@@ -139,6 +139,8 @@ merged, from the commit before. [The design](docs/design.md#comparing-options) h
 Tests in `skip` can't pass in the check image even with the merged change. The repository has to be public. A merged change that
 touches a file no agent may change, such as `go.mod`, can't be repeated.
 
+[tasks/fix.json](tasks/fix.json) is the list for bug fixes: 30 tasks and 3 spare ones, in the order they run.
+
 The options are in the settings, the first is today's choice. Each is one step on a lane that is `closed`, not paid, and has
 `runsPerTask` of 3 or more:
 
