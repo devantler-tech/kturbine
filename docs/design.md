@@ -31,10 +31,12 @@ subscription lanes, which must use the providers' own tools, and it does not kno
 3. It starts the kagent agent of that lane and waits.
 4. The agent only answers with a patch: it needs no right to write anywhere. The engine turns the patch into a Git tree, checks
    that tree in a container without network or credentials, commits the same tree through GitHub's API, and opens a draft.
-5. A provider, budget, sign-in or checks failure **holds** the task. It never leads to a dearer model. The
+5. An unusable answer, or an agent that began and ran out of time, is a failed attempt like failed checks. Otherwise a model that gets
+   stuck would look better than it is.
+6. A provider, budget, sign-in or checks failure **holds** the task. It never leads to a dearer model. The
    meter remembers when it or the provider refused a call, because an agent that was refused can still
    end as if it had finished.
-6. It records task type, workflow, models with their levels, tokens, cost, time and outcome.
+7. It records task type, workflow, models with their levels, tokens, cost, time and outcome.
 
 **The measure.** Among the workflows that reach the acceptance rate required for a task type, the best is the one with the lowest
 full cost per accepted result. Failed attempts, retries, reviews and later repairs count as cost. A result is accepted

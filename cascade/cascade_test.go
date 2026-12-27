@@ -414,3 +414,58 @@ func TestStoppedDuringTheChecks(t *testing.T) {
 		t.Fatalf("%+v %v", got, err)
 	}
 }
+
+// A stuck agent failed, so the next model gets its turn, but only if the agent is over
+// and the task is still ours.
+func TestAStuckAgentFailed(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err  error
+		lost bool
+		want Outcome
+		left bool
+	}{
+		"over":                 {err: fmt.Errorf("lane: %w", ErrStuck), want: Accepted},
+		"may still be running": {err: errors.Join(ErrStuck, ErrStillRunning), want: Held, left: true},
+		"the claim is lost":    {err: ErrStuck, lost: true, want: Held},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := budget.Create(filepath.Join(dir, "l")); err != nil {
+				t.Fatal(err)
+			}
+			ledger, err := budget.Open(filepath.Join(dir, "l"), filepath.Join(dir, "stop"), budget.Limits{Month: 9, Day: 9, Run: 9}, time.Now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = ledger.Close() }()
+			ctx, lose := context.WithCancel(context.Background())
+			defer lose()
+			runner := &fakeRunner{ledger: ledger, cost: map[string]budget.Micro{"strong": 1}, fail: map[string]error{"cheap": tc.err}}
+			engine := Engine{Runner: losing{runner, func() {
+				if tc.lost {
+					lose()
+				}
+			}}, Gate: fakeGate{passes: map[string]bool{"strong": true}}, Free: free, Ledger: ledger, Now: time.Now, Discard: free, Untouched: untouched, Renew: free, Publish: publish,
+				Save:  func(Record) error { return nil },
+				Claim: func(context.Context, Task) (context.Context, string, error) { return ctx, "proof", nil }}
+			got, err := engine.Run(context.Background(), Task{ID: "t"}, Workflow{Steps: []Step{{Lane: "cheap"}, {Lane: "strong"}}})
+			if got.Outcome != tc.want || errors.Is(err, ErrStillRunning) != tc.left {
+				t.Fatalf("got %+v, %v", got, err)
+			}
+			if tc.want == Accepted && (got.Attempts[0].Outcome != Rejected || !strings.Contains(runner.evidence[1], "did not finish in time")) {
+				t.Fatalf("got %+v, told %q", got, runner.evidence)
+			}
+		})
+	}
+}
+
+// losing does something while the agent works.
+type losing struct {
+	Runner
+	then func()
+}
+
+func (l losing) Run(ctx context.Context, run string, step Step, task Task, evidence string) (string, *Tokens, error) {
+	defer l.then()
+	return l.Runner.Run(ctx, run, step, task, evidence)
+}

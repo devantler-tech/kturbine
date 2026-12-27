@@ -49,7 +49,7 @@ func TestTheReport(t *testing.T) {
 		"neither is good enough":   {did{kept: 1, rejected: 29}, did{rejected: 30}, "m", []string{"no suggestion, no option reaches"}},
 		"too few":                  {good, did{kept: 29, output: 1}, "m", []string{`no suggestion, "high" has 29 finished tasks, and fewer than 30 are too few`}},
 		"nothing yet":              {good, did{}, "m", []string{`no suggestion, "high" has 0 finished tasks`}},
-		"tokens nobody said":       {good, did{kept: 30, output: -1}, "m", []string{`no suggestion, "high" has 0 finished tasks`}},
+		"tokens nobody said":       {good, did{kept: 30, output: -1}, "m", []string{`no suggestion, nobody said how many tokens "high" used`, "?"}},
 		"no price":                 {good, good, "other", []string{`no suggestion, listPrices has no "m"`, "?"}},
 		"money":                    {did{kept: 30, paid: 5000}, did{kept: 30, paid: 4000}, "other", []string{`suggests "high"`, "$0.0040"}},
 		"money and a subscription": {did{kept: 30, paid: 5000}, good, "m", []string{"no suggestion, money and subscription runs"}},

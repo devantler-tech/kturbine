@@ -26,14 +26,14 @@ func (c *config) report(out io.Writer) error {
 	}
 	results := book.Results(c.ListPrices)
 	table := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	_, _ = fmt.Fprintln(table, "TYPE\tOPTION\tFINISHED\tACCEPTED\tRUNS\tPER ACCEPTED: RUNS\tLIST PRICE\tPAID\tWAITING\tUNMEASURED\tHELD\tLOST\tSTEPS")
+	_, _ = fmt.Fprintln(table, "TYPE\tOPTION\tFINISHED\tACCEPTED\tRUNS\tPER ACCEPTED: RUNS\tLIST PRICE\tPAID\tUNMEASURED\tWAITING\tHELD\tLOST\tSTEPS")
 	for _, r := range results {
 		runs, worth, paid := "-", "-", "-"
 		if r.Accepted > 0 {
 			if r.Runs > 0 {
 				runs, worth = fmt.Sprintf("%.1f", float64(r.Runs)/float64(r.Accepted)), each(r.Worth, r).String()
 			}
-			if r.NoPrice != "" {
+			if r.NoPrice != "" || r.Runs > 0 && r.Unmeasured == r.Runs {
 				worth = "?"
 			}
 			if r.Paid > 0 {
@@ -49,7 +49,7 @@ func (c *config) report(out io.Writer) error {
 			name += " (not in the settings)"
 		}
 		_, _ = fmt.Fprintf(table, "%s\t%s\t%d\t%s\t%d\t%s\t%s\t%s\t%d\t%d\t%d\t%d\t%s\n",
-			r.Type, name, r.Finished, share, r.Runs, runs, worth, paid, r.Waiting, r.Unmeasured, r.Held, r.Lost, steps(r.Steps))
+			r.Type, name, r.Finished, share, r.Runs, runs, worth, paid, r.Unmeasured, r.Waiting, r.Held, r.Lost, steps(r.Steps))
 	}
 	if err := table.Flush(); err != nil {
 		return err
@@ -104,6 +104,9 @@ func suggest(kind string, choice cascade.Choice, results []records.Result) (stri
 		r := results[i]
 		if r.NoPrice != "" {
 			return "", fmt.Errorf("listPrices has no %q", r.NoPrice)
+		}
+		if r.Runs > 0 && r.Unmeasured == r.Runs {
+			return "", fmt.Errorf("nobody said how many tokens %q used", option.Name)
 		}
 		r.Name = option.Name
 		money, tokens = money || r.Paid > 0, tokens || r.Runs > 0

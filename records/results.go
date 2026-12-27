@@ -31,15 +31,17 @@ type Result struct {
 	// that was kept. All failed tries of a finished task count in what follows.
 	Finished, Accepted int
 	// Runs are the sessions on a subscription, and Worth their tokens at public prices.
-	// Paid is money. The two are never added up.
-	Runs        int
-	Worth, Paid budget.Micro
-	NoPrice     string // a model that has no public price in the settings, so Worth is too low
-	// Waiting tasks have a draft without a verdict. For Unmeasured ones nobody said what
-	// a session used.
-	Waiting, Unmeasured int
+	// Paid is money. The two are never added up. For Unmeasured runs nobody said what they
+	// used, such as when an agent got stuck. Each counts as much as the dearest that is known.
+	Runs, Unmeasured int
+	Worth, Paid      budget.Micro
+	NoPrice          string // a model that has no public price in the settings, so Worth is too low
+	// Waiting tasks have a draft without a verdict.
+	Waiting int
 	// Held and Lost are runs, and say nothing about a model.
 	Held, Lost int
+
+	dearest budget.Micro
 }
 
 // Share is the part of the finished tasks that was accepted.
@@ -84,6 +86,8 @@ func (b *Book) Results(prices map[string]Prices) []Result {
 		for _, runs := range tasks[r] {
 			r.add(runs, fates, prices)
 		}
+		r.Worth += r.dearest * budget.Micro(r.Unmeasured)
+		r.dearest = 0
 		sums = append(sums, *r)
 	}
 	slices.SortStableFunc(sums, func(a, b Result) int { return cmp.Compare(a.Type, b.Type) })
@@ -92,41 +96,43 @@ func (b *Book) Results(prices map[string]Prices) []Result {
 
 // add counts one task with all its finished runs.
 func (r *Result) add(runs []cascade.Record, fates map[string]Fate, prices map[string]Prices) {
-	accepted, waiting, measured := false, false, true
-	sum := Result{NoPrice: r.NoPrice}
+	accepted, waiting := false, false
+	sum := *r
 	for _, run := range runs {
 		if run.Outcome == cascade.Accepted {
 			fate := fates[run.Pull]
 			accepted, waiting = accepted || fate == Kept, waiting || fate == ""
 		}
-		// A run whose engine died after the draft was opened has no attempts left.
-		measured = measured && len(run.Attempts) > 0
-		for _, a := range run.Attempts {
+		attempts := run.Attempts
+		if len(attempts) == 0 { // its engine died after the draft was opened
+			attempts = []cascade.Attempt{{Cost: run.Cost}}
+		}
+		for _, a := range attempts {
 			price, known := prices[a.Step.Model]
 			switch {
 			case a.Cost > 0:
 				sum.Paid += a.Cost
 			case a.Tokens == nil:
-				measured = false
+				sum.Runs++
+				sum.Unmeasured++
 			default:
 				sum.Runs++
-				sum.Worth += price.worth(*a.Tokens)
+				worth := price.worth(*a.Tokens)
+				sum.Worth += worth
+				sum.dearest = max(sum.dearest, worth)
 				if !known || a.Tokens.Written > 0 && price.Written == 0 {
 					sum.NoPrice = a.Step.Model
 				}
 			}
 		}
 	}
-	switch {
-	case waiting && !accepted:
+	if waiting && !accepted {
 		r.Waiting++
-	case !measured:
-		r.Unmeasured++
-	default:
-		r.Finished++
-		if accepted {
-			r.Accepted++
-		}
-		r.Runs, r.Worth, r.Paid, r.NoPrice = r.Runs+sum.Runs, r.Worth+sum.Worth, r.Paid+sum.Paid, sum.NoPrice
+		return
+	}
+	*r = sum
+	r.Finished++
+	if accepted {
+		r.Accepted++
 	}
 }

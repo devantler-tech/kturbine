@@ -49,8 +49,8 @@ func TestWhatAnAcceptedResultCosts(t *testing.T) {
 	}
 	prices := map[string]Prices{"small": {Input: 1, Cached: 0.5, Written: 2, Output: 10}, "large": {Input: 10, Cached: 5, Written: 20, Output: 100}}
 	want := []Result{
-		// Three small sessions and a large one belong to the two finished tasks.
-		{Type: "fix", Name: "w", Steps: both, Finished: 2, Accepted: 1, Runs: 4, Worth: 3*2300 + 23000, Waiting: 1, Unmeasured: 2, Held: 1, Lost: 1},
+		// Three small sessions, two large ones, and two that count as much as a large one.
+		{Type: "fix", Name: "w", Steps: both, Finished: 4, Accepted: 2, Runs: 7, Unmeasured: 2, Worth: 3*2300 + 4*23000, Waiting: 1, Held: 1, Lost: 1},
 		{Type: "fix", Name: "w", Steps: []cascade.Step{large}, Finished: 1, Paid: 7},
 	}
 	if got := b.Results(prices); !reflect.DeepEqual(got, want) {

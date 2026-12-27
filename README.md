@@ -102,8 +102,11 @@ also while the engine works. It changes nothing: a new choice is a reviewed chan
 - **Per accepted** is the cost of all finished tasks, with their failed attempts, divided by the accepted ones. For a subscription that is
   its runs, and their tokens at the provider's public prices. Nobody pays that amount, it only makes two models or levels comparable.
   **Paid** is real money. The two are never added up.
-- **Waiting** tasks have a draft without a verdict. **Unmeasured** ones finished, but nobody said what a session used.
-- **Held** and **lost** are runs. They say nothing about a model.
+- For **unmeasured** runs nobody said how many tokens they used, for example because the agent got stuck. Each counts as much as the
+  option's dearest run that is known.
+- **Waiting** tasks have a draft without a verdict.
+- **Held** and **lost** are runs. They say nothing about a model. An agent that began and ran out of time is not held: that is a failed
+  attempt, like an unusable answer. One that never wrote a word is held, because it may only have waited for its place.
 
 It suggests the cheapest option that reaches `accepted`, and nothing while one of the options has fewer than 30 finished tasks. A failure is
 known at once and a kept draft only after 7 days, so the accepted share starts too low and never too high.
@@ -126,7 +129,7 @@ thought. If the harness can't tell the level, it writes `unknown`, and the task 
 
 A third line says what the session used, with the reasoning as part of the output:
 `[lane] this turn used <n> input, <n> cached, <n> written, <n> output tokens`. It goes into the records. Without it the
-task goes on, but doesn't count in the comparison.
+task goes on, and the attempt counts as unmeasured.
 
 Claude Code's line does not cover sub-agents, so a lane with a Claude model only starts with `"subAgents": "off"` in its
 settings. The agent is then told to work alone, and the session ends at its first call of the tools Agent, Task, Skill or Workflow.

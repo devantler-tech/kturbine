@@ -29,7 +29,8 @@ type fake struct {
 	history  []string // what the harness said on the way
 	tools    []string // the data of its tool calls
 	prompt   string
-	loseSend int // answers to lose after the task was made
+	silent   bool // it has not begun
+	loseSend int  // answers to lose after the task was made
 }
 
 func (f *fake) log(what string) {
@@ -112,9 +113,11 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	var result any = map[string]any{"id": id, "history": said, "status": map[string]any{"state": "TASK_STATE_" + state},
 		"artifacts": artifacts}
-	if body.Method == "SendMessage" {
+	if body.Method == "SendMessage" || f.silent {
 		delete(result.(map[string]any), "history") // it has only just begun
 		delete(result.(map[string]any), "artifacts")
+	}
+	if body.Method == "SendMessage" {
 		result = map[string]any{"task": result}
 	}
 	_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "result": result})
@@ -196,6 +199,9 @@ func TestRun(t *testing.T) {
 				return nil
 			}
 			got, err := run(c)
+			if errors.Is(err, cascade.ErrStuck) != (name == "runs past its limit") {
+				t.Fatalf("whether the agent got stuck is wrong: %v", err)
+			}
 			if errors.Is(err, cascade.ErrStillRunning) != tc.closed {
 				t.Fatalf("whether it may still run is wrong: %v", err)
 			}
@@ -328,6 +334,24 @@ func TestASessionEndsEvenWhenTheEngineIsToldToStop(t *testing.T) {
 	_, _, err := c.Run(ctx, "r", cascade.Step{Lane: "a", Model: "m", Effort: "high"}, cascade.Task{Prompt: "p", Claim: "new proof"}, "")
 	if !errors.Is(err, context.Canceled) || f.cancels != 1 || noted(c) {
 		t.Fatalf("err %v, cancelled %d times, note left %v", err, f.cancels, noted(c))
+	}
+}
+
+// Held, not failed: such a session says nothing about its model.
+func TestWhatIsNotStuck(t *testing.T) {
+	for name, spoil := range map[string]func(*fake, *Client){
+		"it never got its place": func(f *fake, _ *Client) { f.silent = true },
+		"its calls were refused": func(_ *fake, c *Client) {
+			c.Open = func(string, string) (func() error, error) { return func() error { return errors.New("refused") }, nil }
+		},
+	} {
+		f := &fake{states: []string{"WORKING"}}
+		c := start(t, f)
+		c.Limit = 300 * time.Millisecond
+		spoil(f, c)
+		if _, err := run(c); err == nil || errors.Is(err, cascade.ErrStuck) || noted(c) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 
