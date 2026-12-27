@@ -36,7 +36,8 @@ subscription lanes, which must use the providers' own tools, and it does not kno
 
 **The measure.** Among the workflows that reach the acceptance rate required for a task type, the best is the one with the lowest
 full cost per accepted result. Failed attempts, retries, reviews and later repairs count as cost. A result is accepted
-when its change is merged and not reverted or repaired within 7 days. The same is looked at again after 30 days. Without a required
+when its change is merged and not reverted or repaired within 7 days. The same is looked at again after 30 days. A repair is found by its
+title and by naming the draft or its issue, never by a model's opinion. Without a required
 rate, "always use the cheapest model" would win while leaving work undone.
 
 ## Nothing runs twice or unseen

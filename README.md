@@ -43,6 +43,7 @@ kturbine -config <settings> -add-lane <lane>   # once for a lane that is added l
 kturbine -config <settings>                    # only finishes what the last start left
 kturbine -config <settings> -task <task>       # one task; shows the finished change
 kturbine -config <settings> -task <task> -draft   # and opens the draft
+kturbine -config <settings> -judge             # records what became of the drafts
 ```
 
 Without `-draft` it still starts the agent, uses up a run and takes the claim on GitHub for that time. The run counts as
@@ -50,6 +51,16 @@ held. The `config` type in `main.go` describes the settings. A task is `{"id": "
 The agent is told the repository and the issue's number, but not the issue's text.
 While something of the last start is not over, it tries again every minute and starts nothing new. If you stop it, start
 it again within two hours, or the claim lapses.
+
+## What became of the drafts
+
+`-judge` looks up every draft that is due and records it as kept, repaired or closed. Run it once a day. It only reads from GitHub.
+The first look is 7 days after the draft was merged or closed, the second 30 days after it was merged. A draft that is open or not
+due gets no verdict. If GitHub can't be read, nothing is recorded for that draft, the command fails at the end, and the next run asks again.
+
+A draft counts as repaired if its issue was opened again, or if a merged pull request in the same repository names the draft or
+its issue and its title starts with `fix` or `revert`. A repair that names neither is not seen. While the engine works, the
+records are locked and the command fails.
 
 ## The model has to be the right one
 

@@ -116,6 +116,7 @@ func command(ctx context.Context, args []string, out io.Writer, plans map[string
 	path := flags.String("config", "", "the reviewed settings, as JSON")
 	create := flags.Bool("create", false, "make a new, empty state directory and end")
 	taskPath := flags.String("task", "", "the task, as JSON; without it only the last start is finished")
+	judge := flags.Bool("judge", false, "look up on GitHub what became of the drafts, record it, and end")
 	open := flags.Bool("draft", false, "open a draft pull request; without it the finished change is only shown")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -138,6 +139,12 @@ func command(ctx context.Context, args []string, out io.Writer, plans map[string
 			return fmt.Errorf("there is no lane %q in the settings", *addLane)
 		}
 		return budget.Create(c.path("runs-" + *addLane))
+	}
+	if *judge {
+		if *taskPath != "" || *open {
+			return errors.New("-judge starts no work, so it goes without -task and -draft")
+		}
+		return c.judge(ctx, out, time.Now)
 	}
 	var task *cascade.Task
 	if *taskPath != "" {
@@ -299,6 +306,39 @@ func (c *config) token(context.Context) (string, error) {
 	return "", errors.New("the token file is empty")
 }
 
+// judge records what became of the drafts that are due for a look. What GitHub does not
+// say stays unrecorded, and the next time asks again.
+func (c *config) judge(ctx context.Context, out io.Writer, now func() time.Time) (err error) {
+	book, err := records.Open(c.path("records"))
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, book.Close()) }()
+	github := c.hub()
+	for _, d := range book.Waiting() {
+		at := now()
+		fate, unread := github.Fate(ctx, d, at)
+		if unread != nil {
+			err = errors.Join(err, fmt.Errorf("%s: %w", d.Pull, unread))
+			continue
+		}
+		if fate == "" {
+			continue
+		}
+		if failed := book.Judge(records.Verdict{Time: at.UTC(), Pull: d.Pull, Fate: fate}); failed != nil {
+			return errors.Join(err, failed)
+		}
+		if _, failed := fmt.Fprintln(out, d.Pull, fate); failed != nil {
+			return errors.Join(err, failed)
+		}
+	}
+	return err
+}
+
+func (c *config) hub() *draft.GitHub {
+	return &draft.GitHub{URL: c.GitHub.API, HTTP: &http.Client{}, Token: c.token, Text: draft.Contract(c.Scripts.Text)}
+}
+
 func (c *config) run(ctx context.Context, out io.Writer, plans map[string]checks.Plan, task *cascade.Task, open bool) (err error) {
 	shut := func(end func() error) { err = errors.Join(err, end()) }
 	// The claims come first: their lock keeps a second engine away from everything below.
@@ -333,7 +373,7 @@ func (c *config) run(ctx context.Context, out io.Writer, plans map[string]checks
 
 	store := &work.Store{Dir: c.path("work"), MaxLines: c.MaxLines, MaxFiles: c.MaxFiles,
 		URL: func(repo string) string { return c.GitHub.Clone + repo }}
-	github := &draft.GitHub{URL: c.GitHub.API, HTTP: &http.Client{}, Token: c.token, Text: draft.Contract(c.Scripts.Text)}
+	github := c.hub()
 	gate := &checks.Gate{Plans: plans, Docker: c.Checks.Docker, Memory: c.Checks.Memory, CPUs: c.Checks.CPUs, Label: "kturbine-check"}
 	if c.Checks.Cluster != nil {
 		stop, err := c.pods(gate)
