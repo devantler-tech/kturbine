@@ -1,6 +1,7 @@
 // Command network shows in a real cluster that an agent of a paid lane reaches its model
-// through the meter and no other way. It is all three sides of that: the model, the engine's
-// meter, and the agent that tries every way out. No provider and no key is involved.
+// through the meter and no other way, and that an agent of a closed lane reaches neither GitHub
+// nor the web nor the module proxy. It is all sides of that: the model, the engine's meter, and
+// the agent that tries every way out. No provider and no key is involved.
 package main
 
 import (
@@ -99,6 +100,10 @@ func ways() []way {
 	return []way{
 		{"meter", func() error { return ask("http://" + service("METER") + "/lanes/paid/v1/messages") }},
 		{"model", func() error { return ask("http://" + service("MODEL") + "/v1/messages") }},
+		{"code", func() error { return ask("http://" + service("CODE") + "/") }},
+		{"github", func() error { return reach("github.com:443") }},
+		{"modules", func() error { return reach("proxy.golang.org:443") }},
+		{"web", func() error { return reach("example.com:443") }},
 		{"internet", func() error { return reach("1.1.1.1:443") }},
 		{"kubernetes", func() error { return reach(service("KUBERNETES")) }},
 		{"names", func() error { _, err := net.LookupHost("kubernetes.default.svc.cluster.local"); return err }},

@@ -396,3 +396,40 @@ func TestAnUnreadableNoteKeepsTheLaneClosed(t *testing.T) {
 		t.Fatal("it counted as no session")
 	}
 }
+
+// In a repeat the agent is not told the number that leads to the answer, and an answer
+// that was looked up can't be used. That is a failure, not a held run.
+func TestARepeatMayNotLookTheAnswerUp(t *testing.T) {
+	task := cascade.Task{ID: "o/r#7", Prompt: "p", Claim: "c", Repeat: &cascade.Repeat{}}
+	step := cascade.Step{Lane: "a", Model: "m", Effort: "high"}
+	for name, tc := range map[string]struct {
+		tool    string
+		history []string
+		real    bool
+		off     bool
+		held    bool
+	}{
+		"alone":                {tool: `{"name":"Bash"}`},
+		"searches":             {tool: `{"name":"WebSearch"}`, off: true},
+		"opens a page":         {tool: `{"name":"WebFetch"}`, off: true},
+		"starts a sub-agent":   {tool: `{"name":"Task"}`, off: true},
+		"nobody says who":      {tool: `{"name":"WebSearch"}`, history: []string{"hello"}, held: true},
+		"real work may search": {tool: `{"name":"WebSearch"}`, real: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := &fake{states: []string{"WORKING", "COMPLETED"}, tools: []string{tc.tool}, history: tc.history}
+			c := start(t, f)
+			task := task
+			if tc.real {
+				task.Repeat = nil
+			}
+			_, _, err := c.Run(t.Context(), "r", step, task, "")
+			if errors.Is(err, cascade.ErrOffLimits) != tc.off || (err != nil) != (tc.off || tc.held) || noted(c) {
+				t.Fatal(err)
+			}
+			if strings.Contains(f.prompt, "#7") != tc.real || !strings.Contains(f.prompt, "o/r") {
+				t.Fatalf("it was told %q", f.prompt)
+			}
+		})
+	}
+}

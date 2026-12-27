@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -181,14 +182,19 @@ func (c *Client) Run(ctx context.Context, run string, step cascade.Step, task ca
 // session runs one session to its end and returns it as kagent showed it last. Without
 // an error it is complete, and the harness said that it was the wanted model and level.
 func (c *Client) session(ctx context.Context, agent, run string, step cascade.Step, task cascade.Task, evidence string) (a2aTask, error) {
-
 	// The patch is applied to the issue's repository, so the agent has to know it.
 	prompt := "This task is the GitHub issue " + task.ID + ".\n\n" + task.Prompt
+	var off []string
+	if task.Repeat != nil { // its number would lead to the answer
+		repo, _, _ := strings.Cut(task.ID, "#")
+		prompt, off = "This task is about the GitHub repository "+repo+".\n\n"+task.Prompt, web
+	}
 	if evidence != "" {
 		prompt += "\n\nAn earlier attempt failed these checks:\n" + evidence
 	}
 	if c.Alone[step.Lane] {
 		prompt += alone
+		off = slices.Concat(off, helpers)
 	}
 	release, err := c.Open(step.Lane, run)
 	if err != nil {
@@ -198,9 +204,13 @@ func (c *Client) session(ctx context.Context, agent, run string, step cascade.St
 	if err := c.save(step.Lane, n); err != nil {
 		return a2aTask{}, errors.Join(err, release(), c.forget(step.Lane))
 	}
-	done, err := c.work(ctx, step, n)
+	done, err := c.work(ctx, step, n, off)
 	// The lane closes first, so a session that will not end cannot spend.
 	trouble := release()
+	named := len(done.models()) > 0 && len(done.efforts()) > 0
+	if task.Repeat != nil && errors.Is(err, errOff) && named && trouble == nil {
+		err = fmt.Errorf("%w: %w", cascade.ErrOffLimits, err)
+	}
 	if err != nil && done.ended() { // nothing is left to cancel
 		return done, errors.Join(err, trouble, c.forget(step.Lane))
 	}
@@ -212,7 +222,7 @@ func (c *Client) session(ctx context.Context, agent, run string, step cascade.St
 			return done, errors.Join(err, trouble, left)
 		}
 		// Without both lines nobody knows which model got stuck, or if the agent only waited for its place.
-		if errors.Is(err, errLimit) && ctx.Err() == nil && done.Status.State == "TASK_STATE_WORKING" && len(done.models()) > 0 && len(done.efforts()) > 0 {
+		if errors.Is(err, errLimit) && ctx.Err() == nil && done.Status.State == "TASK_STATE_WORKING" && named {
 			err = fmt.Errorf("%w: %w", cascade.ErrStuck, err)
 		}
 		return done, err
@@ -237,12 +247,12 @@ func (c *Client) session(ctx context.Context, agent, run string, step cascade.St
 var errLimit = errors.New("the time for the session is up")
 
 // work starts the session and waits for its end, or for the first wrong model.
-func (c *Client) work(ctx context.Context, step cascade.Step, n *note) (a2aTask, error) {
+func (c *Client) work(ctx context.Context, step cascade.Step, n *note, off []string) (a2aTask, error) {
 	ctx, stop := context.WithTimeout(ctx, c.Limit)
 	defer stop()
 	task, err := c.send(ctx, step.Lane, n)
 	for failures := 0; err == nil && !task.ended(); {
-		if err := c.fits(task, step); err != nil {
+		if err := fits(task, step, off); err != nil {
 			return task, err
 		}
 		if state := task.Status.State; state == "TASK_STATE_INPUT_REQUIRED" || state == "TASK_STATE_AUTH_REQUIRED" {
@@ -262,7 +272,7 @@ func (c *Client) work(ctx context.Context, step cascade.Step, n *note) (a2aTask,
 		}
 	}
 	if err == nil {
-		err = c.fits(task, step)
+		err = fits(task, step, off)
 	}
 	return task, err
 }

@@ -43,7 +43,15 @@ type config struct {
 	Lanes     map[string]lane           `json:"lanes"`
 	// ListPrices are the public prices of the models. The report weighs tokens with them.
 	ListPrices map[string]records.Prices `json:"listPrices"`
-	Kagent     struct {
+	// Repeat is needed to try merged changes again.
+	Repeat *struct {
+		// Listen is where the engine hands out the code, and URL is how an agent reaches that.
+		Listen string `json:"listen"`
+		URL    string `json:"url"`
+		// Options maps a type of task to the options to compare. The first is today's choice.
+		Options map[string][]cascade.Workflow `json:"options"`
+	} `json:"repeat"`
+	Kagent struct {
 		URL     string            `json:"url"`
 		Headers map[string]string `json:"headers"`
 	} `json:"kagent"`
@@ -99,6 +107,9 @@ type lane struct {
 	RunsPerTask int64  `json:"runsPerTask"`
 	// SubAgents is "off", or empty for a lane whose harness names their models too.
 	SubAgents string `json:"subAgents"`
+	// Closed says that the network rules keep this lane's agent away from GitHub, the web and
+	// the module proxy. Only such a lane may repeat merged changes, and it can do nothing else.
+	Closed bool `json:"closed"`
 	// Paid is set for a lane whose calls cost money: its model, its prices, and the
 	// address behind the meter that adds the credential.
 	Paid *meter.Lane `json:"paid"`
@@ -122,6 +133,7 @@ func command(ctx context.Context, args []string, out io.Writer, plans map[string
 	taskPath := flags.String("task", "", "the task, as JSON; without it only the last start is finished")
 	judge := flags.Bool("judge", false, "look up on GitHub what became of the drafts, record it, and end")
 	report := flags.Bool("report", false, "print what an accepted result costs with each option, and end")
+	repeatPath := flags.String("repeat", "", "try the merged changes in this list again with every option, as JSON; it opens no drafts")
 	open := flags.Bool("draft", false, "open a draft pull request; without it the finished change is only shown")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -146,13 +158,30 @@ func command(ctx context.Context, args []string, out io.Writer, plans map[string
 		return budget.Create(c.path("runs-" + *addLane))
 	}
 	if *judge || *report {
-		if *taskPath != "" || *open || *judge && *report {
-			return errors.New("-judge and -report each go alone")
+		if *taskPath != "" || *repeatPath != "" && !*report || *open || *judge && *report {
+			return errors.New("-judge goes alone, and -report alone or with -repeat")
+		}
+		if *repeatPath != "" {
+			tasks, err := c.repeats(*repeatPath)
+			if err != nil {
+				return fmt.Errorf("repeat: %w", err)
+			}
+			return c.compare(out, tasks)
 		}
 		if *report {
 			return c.report(out)
 		}
 		return c.judge(ctx, out, time.Now)
+	}
+	if *repeatPath != "" {
+		if *taskPath != "" || *open {
+			return errors.New("-repeat goes without -task and -draft")
+		}
+		tasks, err := c.repeats(*repeatPath)
+		if err != nil {
+			return fmt.Errorf("repeat: %w", err)
+		}
+		return c.run(ctx, out, plans, nil, tasks, false)
 	}
 	var task *cascade.Task
 	if *taskPath != "" {
@@ -168,14 +197,21 @@ func command(ctx context.Context, args []string, out io.Writer, plans map[string
 		if _, exists := c.Workflows[task.Type]; !exists {
 			return fmt.Errorf("task: there is no workflow for type %q", task.Type)
 		}
-		if strings.TrimSpace(task.Prompt) == "" {
-			return errors.New("task: the prompt is empty")
-		}
-		if strings.HasPrefix(strings.TrimSpace(task.Prompt), "/") {
-			return errors.New("task: the prompt may not start with a slash, an agent could read it as a command")
+		if err := usable(task.Prompt); err != nil {
+			return fmt.Errorf("task: %w", err)
 		}
 	}
-	return c.run(ctx, out, plans, task, *open)
+	return c.run(ctx, out, plans, task, nil, *open)
+}
+
+func usable(prompt string) error {
+	if strings.TrimSpace(prompt) == "" {
+		return errors.New("the prompt is empty")
+	}
+	if strings.HasPrefix(strings.TrimSpace(prompt), "/") {
+		return errors.New("the prompt may not start with a slash, an agent could read it as a command")
+	}
+	return nil
 }
 
 func read(path string, into any) error {
@@ -258,7 +294,7 @@ func (c *config) check() error {
 			return fmt.Errorf("workflow for %s: %w", kind, err)
 		}
 	}
-	return nil
+	return c.checkRepeat()
 }
 
 var effort = regexp.MustCompile(`^[a-z]+$`)
@@ -270,11 +306,26 @@ func (c *config) choice(choice cascade.Choice) error {
 	if !(choice.Accepted >= 0 && choice.Accepted <= 1) || len(choice.Options) > 1 && choice.Accepted == 0 {
 		return errors.New("several options need accepted, the share that has to be accepted, above 0 and up to 1")
 	}
-	for i, flow := range choice.Options {
+	if err := c.options(choice.Options); err != nil {
+		return err
+	}
+	for _, flow := range choice.Options {
+		for _, step := range flow.Steps {
+			if c.Lanes[step.Lane].Closed {
+				return fmt.Errorf("lane %q is closed, so its agent can't get the code of an open issue", step.Lane)
+			}
+		}
+	}
+	return nil
+}
+
+// options checks what every option needs, for real work and for repeats.
+func (c *config) options(options []cascade.Workflow) error {
+	for i, flow := range options {
 		if flow.Name == "" || len(flow.Steps) == 0 {
 			return errors.New("an option needs a name and its steps")
 		}
-		for _, other := range choice.Options[:i] {
+		for _, other := range options[:i] {
 			if other.Name == flow.Name || slices.Equal(other.Steps, flow.Steps) {
 				return fmt.Errorf("the options %q and %q are the same", other.Name, flow.Name)
 			}
@@ -381,7 +432,7 @@ func (c *config) hub() *draft.GitHub {
 	return &draft.GitHub{URL: c.GitHub.API, HTTP: &http.Client{}, Token: c.token, Text: draft.Contract(c.Scripts.Text)}
 }
 
-func (c *config) run(ctx context.Context, out io.Writer, plans map[string]checks.Plan, task *cascade.Task, open bool) (err error) {
+func (c *config) run(ctx context.Context, out io.Writer, plans map[string]checks.Plan, task *cascade.Task, repeats []cascade.Task, open bool) (err error) {
 	shut := func(end func() error) { err = errors.Join(err, end()) }
 	// The claims come first: their lock keeps a second engine away from everything below.
 	claims, err := claim.Open(c.path("claims"), claim.Script(c.Scripts.Claim, c.token))
@@ -493,6 +544,9 @@ func (c *config) run(ctx context.Context, out io.Writer, plans map[string]checks
 	}
 	if err := insist(ctx, finish); err != nil {
 		return err
+	}
+	if repeats != nil {
+		return c.repeat(ctx, out, engine, repeats, store, gate, book, finish)
 	}
 	if task == nil {
 		return nil

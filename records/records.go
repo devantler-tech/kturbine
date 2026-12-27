@@ -153,11 +153,24 @@ func (b *Book) Next(kind string, options []cascade.Workflow) cascade.Workflow {
 func (b *Book) finished(kind string, steps []cascade.Step) int {
 	tasks := map[string]bool{}
 	for _, l := range b.lines {
-		if r := l.Run; r != nil && r.Type == kind && slices.Equal(r.Steps, steps) && (r.Outcome == cascade.Accepted || r.Outcome == cascade.Rejected) {
+		if r := l.Run; r != nil && r.Repeat == "" && r.Type == kind && slices.Equal(r.Steps, steps) && (r.Outcome == cascade.Accepted || r.Outcome == cascade.Rejected) {
 			tasks[r.Task] = true
 		}
 	}
 	return len(tasks)
+}
+
+// Repeats lists the runs of repeated tasks that have ended.
+func (b *Book) Repeats() []cascade.Record {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var runs []cascade.Record
+	for _, l := range b.lines {
+		if l.Run != nil && l.Run.Repeat != "" && l.Run.Outcome != cascade.Started {
+			runs = append(runs, *l.Run)
+		}
+	}
+	return runs
 }
 
 // Unfinished lists the runs that have a start and no end. Before the first run,

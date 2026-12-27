@@ -255,8 +255,9 @@ func (e *Engine) work(ctx context.Context, task Task, flow Workflow) (Record, er
 	// The budget knows the task by its ID, so its limit covers every attempt and
 	// every later try.
 	run := task.ID
-	if task.Repeat != nil {
+	if task.Repeat != nil { // another text is another task, and a repeat uses up nothing of real work
 		record.Repeat = task.Repeat.Digest
+		run += "@" + record.Repeat
 	}
 	evidence, published := "", ""
 	var running, unsettled error
