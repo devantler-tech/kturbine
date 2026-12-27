@@ -1,7 +1,13 @@
 {
   "version": "0.2",
   "language": "en",
-  "ignorePaths": [".git/**", "megalinter-reports/**", ".jscpd/**", "go.mod"],
+  "ignorePaths": [
+    "tasks/**",
+    ".git/**",
+    "megalinter-reports/**",
+    ".jscpd/**",
+    "go.mod"
+  ],
   "words": [
     "aclient",
     "agateway",
