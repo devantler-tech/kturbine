@@ -17,7 +17,8 @@ type Prices struct {
 	Output  float64 `json:"output"`
 }
 
-func (p Prices) worth(t cascade.Tokens) budget.Micro {
+// Worth weighs what a session used.
+func (p Prices) Worth(t cascade.Tokens) budget.Micro {
 	// Dollars per million tokens is Micro per token.
 	return budget.Micro(float64(t.Input)*p.Input + float64(t.Cached)*p.Cached + float64(t.Written)*p.Written + float64(t.Output)*p.Output)
 }
@@ -50,7 +51,7 @@ type Result struct {
 // Share is the part of the finished tasks that was accepted.
 func (r Result) Share() float64 { return float64(r.Accepted) / float64(max(r.Finished, 1)) }
 
-// Results sums the book up by type and option.
+// Results sums the real work up by type and option.
 func (b *Book) Results(prices map[string]Prices) []Result {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -64,7 +65,7 @@ func (b *Book) Results(prices map[string]Prices) []Result {
 	tasks := map[*Result]map[string][]cascade.Record{} // the finished runs
 	for _, l := range b.lines {
 		run := l.Run
-		if run == nil || run.Outcome == cascade.Started {
+		if run == nil || run.Repeat != "" || run.Outcome == cascade.Started {
 			continue
 		}
 		i := slices.IndexFunc(all, func(r *Result) bool { return r.Type == run.Type && slices.Equal(r.Steps, run.Steps) })
@@ -143,7 +144,7 @@ func (r *Result) add(runs []cascade.Record, fates map[string]Fate, prices map[st
 				r.silent[a.Step]++
 				continue
 			}
-			worth := price.worth(*a.Tokens)
+			worth := price.Worth(*a.Tokens)
 			r.Worth += worth
 			r.dearest[a.Step] = max(r.dearest[a.Step], worth)
 		}

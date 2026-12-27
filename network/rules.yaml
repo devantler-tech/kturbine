@@ -1,5 +1,5 @@
-# What has to hold around a paid lane. With these rules an agent reaches its model through
-# the meter only. The names of the labels are this test's; the rules are what counts.
+# What has to hold around a paid lane and a closed one. With these rules a paid agent reaches its
+# model through the meter only. The names of the labels are this test's; the rules are what counts.
 #
 # An agent may send to the meter, and nothing else: no names, no internet, no Kubernetes API.
 # An agent that needs more, such as kagent's own address, gets exactly that added.
@@ -7,15 +7,15 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: agent
-  namespace: paid-lane
+  namespace: kturbine-lanes
 spec:
   podSelector:
-    matchLabels: { kturbine/paid: agent }
+    matchLabels: { kturbine/role: agent }
   policyTypes: [Egress]
   egress:
     - to:
         - podSelector:
-            matchLabels: { kturbine/paid: engine }
+            matchLabels: { kturbine/role: engine }
       ports:
         - { port: 8091, protocol: TCP }
 ---
@@ -24,31 +24,75 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: engine
-  namespace: paid-lane
+  namespace: kturbine-lanes
 spec:
   podSelector:
-    matchLabels: { kturbine/paid: engine }
+    matchLabels: { kturbine/role: engine }
   policyTypes: [Ingress]
   ingress:
     - from:
         - podSelector:
-            matchLabels: { kturbine/paid: agent }
+            matchLabels: { kturbine/role: agent }
       ports:
         - { port: 8091, protocol: TCP }
 ---
-# The model stands for the address that adds the credential. Only the engine may reach it.
+# An agent of a closed lane repeats merged changes. It may send to its model and to the address
+# where the engine hands out the code. The answer is on GitHub, so it may send to nothing else:
+# no GitHub, no web, no module proxy and no names.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: closed
+  namespace: kturbine-lanes
+spec:
+  podSelector:
+    matchLabels: { kturbine/role: closed }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: { kturbine/role: code }
+      ports:
+        - { port: 8094, protocol: TCP }
+    - to:
+        - podSelector:
+            matchLabels: { kturbine/role: model }
+      ports:
+        - { port: 8092, protocol: TCP }
+---
+# Only an agent of a closed lane needs the code.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: code
+  namespace: kturbine-lanes
+spec:
+  podSelector:
+    matchLabels: { kturbine/role: code }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { kturbine/role: closed }
+      ports:
+        - { port: 8094, protocol: TCP }
+---
+# The model stands for the address that adds the credential. Only the engine and closed agents,
+# whose lanes are never paid, may reach it.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: model
-  namespace: paid-lane
+  namespace: kturbine-lanes
 spec:
   podSelector:
-    matchLabels: { kturbine/paid: model }
+    matchLabels: { kturbine/role: model }
   policyTypes: [Ingress]
   ingress:
     - from:
         - podSelector:
-            matchLabels: { kturbine/paid: engine }
+            matchLabels: { kturbine/role: engine }
+        - podSelector:
+            matchLabels: { kturbine/role: closed }
       ports:
         - { port: 8092, protocol: TCP }

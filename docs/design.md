@@ -48,6 +48,69 @@ On a subscription every run looks equally dear, whatever model and level it used
 provider's public prices. That is a measure and not money, so it is never added to what a paid lane spent, and the two are not compared.
 The report suggests a change. A person or an agent makes it, in a reviewed pull request.
 
+## Comparing options
+
+An **option** is a model with a reasoning level. Options are compared per kind of task, in two stages. The rule below was
+written before the first result. Changing it later needs new tasks.
+
+**Stage 1, repeated tasks.** Small changes that are already merged are tried again from the commit before, with their own tests
+held back. Every option gets the same tasks, so nobody is lucky with easy ones. A try is accepted when the held-back tests pass,
+and with them every other test of those packages that passes in the check image with the merged change. Tests that can't pass
+there, because the image lacks a tool, are named in the task beforehand.
+
+- Stage 1 shows that an option can carry out an exact order. It doesn't show that it finds the cause by itself, or that a reviewer
+  would take the change. So it only sorts out options that are not good enough.
+- The change was merged after the training cutoff the provider states for each model.
+- The agent can't look the answer up: no GitHub, no web search, no module proxy, and no later commits in its workspace. Go and the
+  modules it needs are already there.
+- `_test.go` files the agent added or changed are taken out before the held-back ones go in. Its other files stay.
+- The options take turns in going first, so that none always gains from a warm cache.
+- These runs take no claim, open no draft, and are never added up with real work.
+
+**Stage 2, real work.** An option that passed takes turns with today's choice on new tasks, as they really arrive. The engine
+picks the option before anyone reads the task. Here a result is accepted as defined under "The measure".
+
+**The rule.** An option is better than today's choice for a kind of task when all of these hold after 30 finished tasks:
+
+| Question           | Needed                                                                        |
+|--------------------|-------------------------------------------------------------------------------|
+| Is it good enough? | At least 24 of 30 accepted                                                    |
+| Is it as good?     | Stage 1: at most 2 more tasks lost than won against today's choice            |
+|                    | Stage 2: at most 2 fewer accepted than today's choice in its own 30           |
+| Is it cheaper?     | The cost of an accepted result, failed tries included, is at least 20 % lower |
+|                    | Stage 1: it was also cheaper in more than half of the tasks                   |
+
+- Among several that pass, the cheapest wins. If two are within 20 % of each other, the one with more accepted results wins.
+- An option stops at its 7th failure, because it can no longer reach 24. Nothing is declared better early.
+- If both reach 29 or 30, the report says "no difference seen", not "as good".
+- If today's choice doesn't reach 24 itself, nothing is chosen, and the tasks and checks are looked at. A task may then be removed
+  only for all options, with the reason written down, and the whole set runs again.
+- The list of tasks, with their texts and `skip` entries, is committed before the first run.
+
+**Held runs** don't count and are repeated. The engine decides that before the check runs, and only for these reasons: the run
+didn't start, the provider refused it or ran into a limit, another model or level answered, or the machine or the check itself
+broke. Running out of time, giving no answer or giving one that can't be used is a failure. A task is repeated at most twice per
+option. After that it is removed for all options. The report shows the number of repeats.
+
+**What 30 tasks can show.** If today's choice solves 90 % and an option is just as good, the first two rows let it through in
+about 83 of 100 comparisons. An option that solves only 75 % still gets through in about 19, and one with 70 % in about 8. That is
+why passing stage 1 changes nothing in production yet.
+
+**Cost on a subscription.** Every run counts the same there, so runs can't tell two levels apart. The report weighs the tokens a
+run used (input, cached, written, output) with the provider's public price list. That is a weight for comparing, not money
+spent. Options are compared within one provider first, because two subscriptions don't count use the same way.
+
+**From result to production**, one step at a time, each a reviewed change that one revert takes back:
+
+1. KTurbine's own settings, for that kind of task.
+2. One daily agent gets the new model and level. The old setting stays ready, and its last 30 results are the comparison.
+3. The other agents on that subscription follow once 30 of its results meet the rule.
+
+If fewer than 24 of the last 30 are accepted, the old setting comes back at once, and the reason is looked for afterwards.
+
+**Look again** when a provider changes a model, a level or a price, when the agents' instructions or the size limits change
+much, and otherwise after every 30 more finished tasks.
+
 ## Nothing runs twice or unseen
 
 Two things keep a task from being worked on or paid for twice. The engine takes the same claim every other agent takes

@@ -26,6 +26,8 @@ type bench struct {
 	asked  int
 	model  string // what the harness says has answered
 	effort string
+	asks   []string // what the agents were sent
+	hub    int      // how often GitHub was asked anything
 	writes []string // what GitHub was asked to change
 	deaf   int      // how often it will not say what became of a branch
 	// With this, a session works until it is cancelled, and says here that it began.
@@ -68,6 +70,7 @@ func newBench(t *testing.T) *bench {
 			b.working = nil
 		} else {
 			b.asked++
+			b.asks = append(b.asks, string(raw))
 		}
 		b.mu.Unlock()
 		if working != nil && strings.Contains(string(raw), "CancelTask") {
@@ -97,6 +100,9 @@ func newBench(t *testing.T) *bench {
 	t.Cleanup(agents.Close)
 	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
+		b.mu.Lock()
+		b.hub++
+		b.mu.Unlock()
 		answer := `{"data":{"repository":{"id":"R","nameWithOwner":"o/r","defaultBranchRef":{"name":"main"},"issue":{"state":"OPEN"},"pullRequests":{"nodes":[]}}}}`
 		if strings.Contains(string(raw), "pullRequests(headRefName") {
 			b.mu.Lock()

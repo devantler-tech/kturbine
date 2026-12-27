@@ -54,7 +54,7 @@ jobs:
 
   # A cluster of its own on the runner, a made-up model and no key.
   network:
-    name: A paid agent has only the meter
+    name: Paid and closed agents can't get around
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

@@ -2,6 +2,7 @@ package kagent
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -17,6 +18,11 @@ const alone = "\n\nWork alone: do not use the tools Agent, Task, Skill or Workfl
 // helpers are the tools of Claude Code that can bring in another model unseen. A
 // skill can start a sub-agent too.
 var helpers = []string{"Agent", "Task", "Skill", "Workflow"}
+
+// web are the tools that open or search the web at the provider, where no network rule sees it.
+var web = []string{"WebFetch", "WebSearch", "web_search"}
+
+var errOff = errors.New("which is off here")
 
 // Unknown is what the harness writes when it can't tell the reasoning level. No step may ask for it.
 const Unknown = "unknown"
@@ -37,8 +43,8 @@ var claude = regexp.MustCompile(`(?i)claude|opus|sonnet|haiku`)
 // Claude says if this is a Claude model, by its full or its short name.
 func Claude(model string) bool { return claude.MatchString(model) }
 
-// fits returns an error if the session is not what the settings say.
-func (c *Client) fits(t a2aTask, step cascade.Step) error {
+// fits returns an error if the session is not what the settings say, or used a tool that is off.
+func fits(t a2aTask, step cascade.Step, off []string) error {
 	if err := t.only(step.Model); err != nil {
 		return err
 	}
@@ -47,7 +53,7 @@ func (c *Client) fits(t a2aTask, step cascade.Step) error {
 			return fmt.Errorf("the settings say %s effort, but it ran at %s", step.Effort, got)
 		}
 	}
-	if !c.Alone[step.Lane] {
+	if len(off) == 0 {
 		return nil
 	}
 	parts := slices.Clone(t.Status.Message.Parts)
@@ -63,8 +69,8 @@ func (c *Client) fits(t a2aTask, step cascade.Step) error {
 		var tool struct {
 			Name string `json:"name"`
 		}
-		if len(p.Data) != 0 && json.Unmarshal(p.Data, &tool) == nil && slices.Contains(helpers, tool.Name) {
-			return fmt.Errorf("the Agent used the tool %s, and sub-agents are off", tool.Name)
+		if len(p.Data) != 0 && json.Unmarshal(p.Data, &tool) == nil && slices.Contains(off, tool.Name) {
+			return fmt.Errorf("the Agent used the tool %s, %w", tool.Name, errOff)
 		}
 	}
 	return nil

@@ -32,9 +32,10 @@ repositories, scripts and agents, and other set-ups need changes in the code.
 - `draft`: commits exactly the checked tree through GitHub's API, reads it back, and opens a draft pull request.
 - `records`: every run's start and end with its models, levels and tokens, and later what became of its draft. They also say whose
   turn it is.
+- `compare`: says which option tries a merged change next, and what the tries show.
 - `main.go`: the program that joins the parts, and runs the meter when a lane costs money per call.
-- `network`: shows in a throwaway cluster that a paid agent reaches its model through the meter only. `rules.yaml` has the
-  network rules a paid lane needs.
+- `network`: shows in a throwaway cluster that a paid agent reaches its model through the meter only, and that an agent that repeats
+  merged changes can't look the answer up. `rules.yaml` has the network rules both need.
 - `trial`: the whole engine with scripted providers and `go test` as the checks. It costs nothing.
 
 ## Use
@@ -47,6 +48,8 @@ kturbine -config <settings> -task <task>       # one task; shows the finished ch
 kturbine -config <settings> -task <task> -draft   # and opens the draft
 kturbine -config <settings> -judge             # records what became of the drafts
 kturbine -config <settings> -report            # prints what an accepted result costs with each option
+kturbine -config <settings> -repeat <list>     # tries merged changes again with every option
+kturbine -config <settings> -report -repeat <list>   # prints what those tries show
 ```
 
 Without `-draft` it still starts the agent, uses up a run and takes the claim on GitHub for that time. The run counts as
@@ -118,6 +121,53 @@ The public prices go into the settings, in dollars per million tokens. `written`
 "listPrices": {"model-a": {"input": 1, "cached": 0.1, "written": 1.25, "output": 5}}
 ```
 
+## Trying merged changes again
+
+An open issue can be solved only once. To compare options on the same tasks, `-repeat` tries small Go changes again that are already
+merged, from the commit before. [The design](docs/design.md#comparing-options) has the rule and its reasons. The list looks like this:
+
+```json
+[{
+  "id": "owner/repository#7", "type": "fix", "prompt": "...",
+  "base": "<the commit before the change>",
+  "held": {"commit": "<the merged commit>", "files": ["app/pkg/thing_test.go"]},
+  "dir": "app", "check": ["./pkg"], "skip": ["TestThatNeedsATool"]
+}]
+```
+
+`dir` is the folder of the Go module, and the packages in `check` start there. The paths in `held` start at the top of the repository.
+Tests in `skip` can't pass in the check image even with the merged change. The repository has to be public. A merged change that
+touches a file no agent may change, such as `go.mod`, can't be repeated.
+
+The options are in the settings, the first is today's choice. Each is one step on a lane that is `closed`, not paid, and has
+`runsPerTask` of 3 or more:
+
+```json
+"repeat": {
+  "listen": ":8093", "url": "http://<engine>:8093",
+  "options": {"fix": [
+    {"name": "today", "steps": [{"lane": "closed-medium", "model": "model-a", "effort": "medium"}]},
+    {"name": "low", "steps": [{"lane": "closed-low", "model": "model-a", "effort": "low"}]}
+  ]}
+}
+```
+
+- **The agent can't look the answer up.** It gets the code and the Go modules from the engine at `repeat.url`, and is told neither
+  the number nor the commit of the merged change. `closed` is your word that network rules let it reach that address and its model
+  only. `network/rules.yaml` shows such rules, and a test proves that they work there. A search or a page that the provider opens
+  for the agent goes around them. So switch those tools off in the agent, too. A session that uses WebSearch or WebFetch ends, and
+  counts as failed. The engine can't see a way that is left open.
+- The agent needs `curl`, `tar`, `git` and the Go version of the check image.
+- **The check** puts every `_test.go` file back as it was at `base`, adds the held-back ones, and runs `gofmt` on the changed files and
+  `go vet` and `go test` on the packages in `check`, without network. If a try fails, the merged change has to pass the same check.
+  Otherwise the check is to blame, and the run is held.
+- **Nothing happens outside:** no claim, no branch and no draft.
+- The options take turns in going first. The records hold what is done, so the same command goes on where it ended. It stops at the first run nobody
+  could judge, because the reason is mostly there for the next one too. After three such runs the task is out for all options. Runs that our own
+  limits or the stop switch ended don't count. More than 30 tasks in the list are spare ones for those that are out.
+- The records mark these runs. `-report` shows them only with the list, and never adds them up with real work. A task whose
+  entry in the list changes counts as a new one.
+
 ## The model and its level have to be the right ones
 
 The harness has to say which model answered, in a line such as `[lane] this turn was served by <model>`. Without it, or with
@@ -187,6 +237,7 @@ AGENT_CLAIM=<path to agent-claim.sh> go test ./claim   # also with the real scri
 PR_BODY_CONTRACT=<path to pr-body-contract.sh> go test ./draft
 CHECK_IMAGE=<golang alpine image by digest> go test ./checks   # real containers
 LIVE_CHECKS=1 go test -timeout 80m -run Reviewed ./checks   # real public repositories, slow
+TASK_LIST=<absolute path of a list> go test -timeout 0 -run List ./checks   # is every task fair? Slow
 kagent/against-kagent.sh <checkout of kagent>   # against kagent's own endpoint; run it before every kagent update
 ```
 
