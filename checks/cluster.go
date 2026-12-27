@@ -157,7 +157,7 @@ func (c *Cluster) run(ctx context.Context, plan Plan, files []byte, home string)
 		return false, fmt.Sprintf("the checks did not end within %s\n%s", plan.Limit, end.said), nil
 	case end.code == 0 && end.reason == "Completed":
 		return true, "", nil
-	case end.code > 0 && end.reason == "Error" && !unjudged[end.code]:
+	case end.code > 0 && end.reason == "Error" && !unjudged[end.code] && !machine.MatchString(end.said):
 		return false, end.said, nil
 	}
 	return false, "", fmt.Errorf("the checks did not run to their end: %d %s: %s", end.code, end.reason, end.said)

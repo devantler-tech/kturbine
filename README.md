@@ -27,8 +27,8 @@ repositories, scripts and agents, and other set-ups need changes in the code.
 - `work`: turns an agent's answer into a Git tree. Nothing of it is checked out on the engine's computer. It refuses changes
   that are too large, that are no plain files or no pure `git diff` output, or that touch what agents and checks do (`.github`, `AGENTS.md`).
 - `checks`: runs the repository's own checks on that tree in a container without network, rights or credentials, with Docker or in the
-  engine's own cluster. See below. If
-  they also fail without the change, nobody has judged it, and the task is held.
+  engine's own cluster. See below. If they also fail without the change, or run out of memory or disk, nobody has judged it, and the
+  task is held. With Docker everything a check writes counts as memory, so a large repository needs the cluster.
 - `draft`: commits exactly the checked tree through GitHub's API, reads it back, and opens a draft pull request.
 - `records`: every run's start and end with its models, levels and tokens, and later what became of its draft. They also say whose
   turn it is.

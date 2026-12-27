@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"time"
 
@@ -136,6 +137,8 @@ func (g *Gate) run(ctx context.Context, plan Plan, w *work.Work, tree, home stri
 		return false, fmt.Sprintf("the checks did not end within %s\n%s", plan.Limit, out), nil
 	case code < 1 || code == 125 || code == 126 || code == 127 || code == 137: // 137: killed, mostly for memory
 		return false, "", fmt.Errorf("the checks did not run to their end: %w: %s", err, out)
+	case machine.MatchString(out):
+		return false, "", fmt.Errorf("the checks ran out of memory or disk: %s", out)
 	}
 	// Docker also answers 1 when the container is gone. Only a living one has judged.
 	alive, stop := context.WithTimeout(ctx, time.Minute)
@@ -145,6 +148,10 @@ func (g *Gate) run(ctx context.Context, plan Plan, w *work.Work, tree, home stri
 	}
 	return false, out, nil
 }
+
+// machine is what Go says when the compiler or a test was killed for its memory, or the disk was
+// full. The checks then end like failed ones, but nobody has judged the change.
+var machine = regexp.MustCompile(`(?m)signal: killed\)?$|no space left on device`)
 
 // container starts a container with the files in /work and the downloads in its home. It
 // still has network. The caller calls end, also after an error.

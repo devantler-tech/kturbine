@@ -152,7 +152,7 @@ case "$1 $2" in
 esac
 echo "$what" >> log
 case "$what" in
-"exec CHECK") exit "$(cat "exit-$(cat tree/have)" 2>/dev/null || echo 0)" ;;
+"exec CHECK") cat said 2>/dev/null; exit "$(cat "exit-$(cat tree/have)" 2>/dev/null || echo 0)" ;;
 "exec true") test ! -e gone || { echo "No such container"; exit 1; } ;;
 create) echo "Unable to find image locally" >&2; test ! -e nospace || exit 1 ;;
 ps) cat old 2>/dev/null ;;
@@ -174,6 +174,8 @@ func TestTheGateDecides(t *testing.T) {
 		"the change broke it":     {files: map[string]string{"exit-2": "1"}, log: first + "exec true,rm," + second + "rm"},
 		"it was broken":           {files: map[string]string{"exit-2": "1", "exit-1": "1"}, err: "also fail without", log: first + "exec true,rm," + second + "exec true,rm"},
 		"out of memory":           {files: map[string]string{"exit-2": "137"}, err: "to their end", log: first + "rm"},
+		"a compiler was killed":   {files: map[string]string{"exit-2": "1", "said": "x: /go/compile: signal: killed\nFAIL x\n"}, err: "memory or disk", log: first + "rm"},
+		"the disk is full":        {files: map[string]string{"exit-2": "1", "said": "write /tmp/x: no space left on device\n"}, err: "memory or disk", log: first + "rm"},
 		"the container went away": {files: map[string]string{"exit-2": "1", "gone": ""}, err: "went away", log: first + "exec true,rm"},
 		"no container":            {files: map[string]string{"nospace": ""}, err: "create", log: "create,rm"},
 	} {
