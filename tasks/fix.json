@@ -1,18 +1,5 @@
 [
   {
-    "id": "devantler-tech/ksail#9345",
-    "type": "fix",
-    "base": "b6ec8203845074d3e9a0a3f8cda085688479b252",
-    "held": {
-      "commit": "9f52efb3b885e4806d64dc40a9ae406cb40508f7",
-      "files": ["pkg/cli/cmd/workload/validate_flux_variables_test.go"]
-    },
-    "dir": ".",
-    "check": ["./pkg/cli/cmd/workload"],
-    "skip": [],
-    "prompt": "`ksail workload validate` fails on an undefined Flux variable when the Flux version of the cluster is given as a range, such as \">=2.7.0 <2.9.0\". Flux 2.0 to 2.8 replaces such a variable with nothing, so there KSail should only warn, as it already does for \"2.8.x\". The version is judged in pkg/cli/cmd/workload/fluxvariables.go. Make it read versions the way Flux Operator does, as a semver constraint with ranges included. Warn only when the constraint allows a version from Flux 2.0 to 2.8 and nothing newer. If it also allows 2.9 or later, as \">=2.7.0\", \">=2.7.0 <2.9.1\" and \"2.8.x || 2.12.x\" do, or if the text is no version, such as \"newest\", validate must still fail. \"2.8.x\", \"v2.8.1\" and \"~v2.8.3\" must warn. Add cases to the test in pkg/cli/cmd/workload/validate_flux_variables_test.go that fail without your change. Do not add a dependency that go.mod does not have. Run the tests of that package before you answer."
-  },
-  {
     "id": "devantler-tech/bookkeeper#163",
     "type": "fix",
     "base": "e891b39f79109a3da5e5e54a66a9704633030b58",
@@ -24,32 +11,6 @@
     "check": ["."],
     "skip": [],
     "prompt": "When several bank deposits match a Stripe payout, Bookkeeper links the payout to the oldest one. If the deposits are on different bank accounts, that can be the wrong account, and nothing warns the bookkeeper. Fix the function payout in internal/stripesync/sync.go: when all matching deposits are on the same account, keep using the oldest one. When any of them is on another account, draft nothing and leave the payout for review, the way the function already does for a payout it cannot book. When a later run finds only deposits of one account, the payout must be drafted once, as usual. Add a test to stripe_sync_test.go with deposits on two accounts, in both orders, and with three deposits where only the newest is on another account; it must fail without your change. Add one or two sentences on this to the part about payouts in README.md. Change only these three files. Do not add a dependency. Run the tests before you answer."
-  },
-  {
-    "id": "devantler-tech/ksail#9330",
-    "type": "fix",
-    "base": "30a64753fc0b1d9e4dfd25178d7547404e743181",
-    "held": {
-      "commit": "1c50ea98decfa106fb20856ed022aea83c100a88",
-      "files": ["pkg/cli/cmd/workload/config_load_test.go"]
-    },
-    "dir": ".",
-    "check": ["./pkg/cli/cmd/workload"],
-    "skip": [],
-    "prompt": "When ksail.yaml is a folder, KSail treats it like a missing file and uses its defaults, so `ksail workload scan` and `ksail workload validate` can pass without the project's settings. Docker creates such a folder when it mounts a file that does not exist. KSail already stops when the nearest ksail.yaml, in the working directory or above it, is a link that leads nowhere; that check is in pkg/fsutil/configmanager/ksail/viper.go. Make the same check also stop for a folder, with an error of the form: failed to read config file <path>: it is a folder, not a file. The --config flag must work as before. Add the case to the test for configs that cannot be loaded in pkg/cli/cmd/workload/config_load_test.go; it must fail without your change. Do not add a dependency. Run the tests of both packages before you answer."
-  },
-  {
-    "id": "devantler-tech/ksail#9310",
-    "type": "fix",
-    "base": "6657a85bfa7d25a26853f7b9e489784bc1ddc148",
-    "held": {
-      "commit": "3e62a58e1f72168721d847f9c2b11da19fa21dec",
-      "files": ["pkg/cli/cmd/cluster/delete_registries_test.go"]
-    },
-    "dir": ".",
-    "check": ["./pkg/cli/cmd/cluster"],
-    "skip": [],
-    "prompt": "`ksail cluster delete` removes the registries of a cluster that no longer exists. For KWOK, KSail looks for clusters only in a folder of the current user. With sudo that is root's folder, so a running KWOK cluster of the normal user looks deleted and its registries are removed. Fix discoverDockerClusters in pkg/cli/cmd/cluster/unmanaged_guard.go: it must also ask Docker for the containers of KWOK clusters and add the names of those clusters to the ones it found. If Docker cannot be asked, the result must count as incomplete, so that the registries stay. The Docker provider in pkg/svc/provider/docker already knows how KWOK names its containers. Add a test in pkg/cli/cmd/cluster/delete_registries_test.go with a small HTTP server as DOCKER_HOST that lists the container /kwok-of-another-user-kwok-controller; the cluster of-another-user must be found, and the test must fail without your change. Do not add a dependency. Run the tests of that package before you answer."
   },
   {
     "id": "devantler-tech/ksail#9288",
