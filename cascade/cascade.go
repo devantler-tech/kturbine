@@ -70,6 +70,10 @@ const (
 // may start it. Whoever sees the agent end gives the task back.
 var ErrStillRunning = errors.New("an agent may still be running")
 
+// ErrStuck means that an agent began, ran out of time without an answer, and is over
+// now. That is a failure of the work, like an answer the checks refuse.
+var ErrStuck = errors.New("the agent began, but did not finish in time")
+
 // ErrUnsettled means that a draft may exist although publishing failed. The run then
 // stays without an end until the next start finds out.
 var ErrUnsettled = errors.New("a draft may be open")
@@ -264,6 +268,10 @@ func (e *Engine) attempt(ctx context.Context, run string, step Step, task Task, 
 	}
 	workspace, used, err := e.Runner.Run(ctx, run, step, task, *evidence)
 	a.Tokens = used
+	if errors.Is(err, ErrStuck) && !errors.Is(err, ErrStillRunning) && context.Cause(ctx) == nil {
+		a.Outcome, a.Detail, *evidence = Rejected, err.Error(), ErrStuck.Error()
+		return a, nil
+	}
 	if err != nil {
 		a.Detail = errors.Join(err, context.Cause(ctx)).Error()
 		return a, err

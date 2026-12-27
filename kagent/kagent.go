@@ -208,7 +208,14 @@ func (c *Client) session(ctx context.Context, agent, run string, step cascade.St
 		if left := c.end(ctx, step.Lane, n); left != nil {
 			return done, errors.Join(err, trouble, left)
 		}
-		return done, errors.Join(err, trouble, c.forget(step.Lane))
+		if left := c.forget(step.Lane); trouble != nil || left != nil {
+			return done, errors.Join(err, trouble, left)
+		}
+		// Without both lines nobody knows which model got stuck, or if the agent only waited for its place.
+		if errors.Is(err, errLimit) && ctx.Err() == nil && done.Status.State == "TASK_STATE_WORKING" && len(done.models()) > 0 && len(done.efforts()) > 0 {
+			err = fmt.Errorf("%w: %w", cascade.ErrStuck, err)
+		}
+		return done, err
 	}
 	if err := c.forget(step.Lane); err != nil {
 		return done, err
@@ -226,6 +233,9 @@ func (c *Client) session(ctx context.Context, agent, run string, step cascade.St
 	return done, nil
 }
 
+// errLimit means that the session's own time is up, not that of a single call.
+var errLimit = errors.New("the time for the session is up")
+
 // work starts the session and waits for its end, or for the first wrong model.
 func (c *Client) work(ctx context.Context, step cascade.Step, n *note) (a2aTask, error) {
 	ctx, stop := context.WithTimeout(ctx, c.Limit)
@@ -242,7 +252,7 @@ func (c *Client) work(ctx context.Context, step cascade.Step, n *note) (a2aTask,
 			return task, err
 		}
 		if err := c.pause(ctx); err != nil {
-			return task, err
+			return task, fmt.Errorf("%w: %w", errLimit, err)
 		}
 		next, lost := c.ask(ctx, n, "GetTask")
 		if lost == nil {

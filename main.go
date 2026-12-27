@@ -41,7 +41,9 @@ type config struct {
 	// Workflows maps a type of task to the reviewed options for it.
 	Workflows map[string]cascade.Choice `json:"workflows"`
 	Lanes     map[string]lane           `json:"lanes"`
-	Kagent    struct {
+	// ListPrices are the public prices of the models. The report weighs tokens with them.
+	ListPrices map[string]records.Prices `json:"listPrices"`
+	Kagent     struct {
 		URL     string            `json:"url"`
 		Headers map[string]string `json:"headers"`
 	} `json:"kagent"`
@@ -119,6 +121,7 @@ func command(ctx context.Context, args []string, out io.Writer, plans map[string
 	create := flags.Bool("create", false, "make a new, empty state directory and end")
 	taskPath := flags.String("task", "", "the task, as JSON; without it only the last start is finished")
 	judge := flags.Bool("judge", false, "look up on GitHub what became of the drafts, record it, and end")
+	report := flags.Bool("report", false, "print what an accepted result costs with each option, and end")
 	open := flags.Bool("draft", false, "open a draft pull request; without it the finished change is only shown")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -142,9 +145,12 @@ func command(ctx context.Context, args []string, out io.Writer, plans map[string
 		}
 		return budget.Create(c.path("runs-" + *addLane))
 	}
-	if *judge {
-		if *taskPath != "" || *open {
-			return errors.New("-judge starts no work, so it goes without -task and -draft")
+	if *judge || *report {
+		if *taskPath != "" || *open || *judge && *report {
+			return errors.New("-judge and -report each go alone")
+		}
+		if *report {
+			return c.report(out)
 		}
 		return c.judge(ctx, out, time.Now)
 	}
@@ -227,6 +233,12 @@ func (c *config) check() error {
 		}
 		if l.SubAgents != "" && l.SubAgents != "off" {
 			return fmt.Errorf("lane %q: subAgents can only be off", name)
+		}
+	}
+	for model, p := range c.ListPrices {
+		// Output is never free, and a price that was left out would make a model look cheap.
+		if !(p.Input > 0 && p.Cached > 0 && p.Written >= 0 && p.Output > 0) {
+			return fmt.Errorf("listPrices %q needs input, cached and output, in dollars per million tokens", model)
 		}
 	}
 	paid := c.paid()

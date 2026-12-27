@@ -31,16 +31,22 @@ subscription lanes, which must use the providers' own tools, and it does not kno
 3. It starts the kagent agent of that lane and waits.
 4. The agent only answers with a patch: it needs no right to write anywhere. The engine turns the patch into a Git tree, checks
    that tree in a container without network or credentials, commits the same tree through GitHub's API, and opens a draft.
-5. A provider, budget, sign-in or checks failure **holds** the task. It never leads to a dearer model. The
+5. An unusable answer is a failed attempt, like failed checks. So is an agent that ran out of time after its harness named the model
+   and the level. Otherwise a model that gets stuck would look better than it is.
+6. A provider, budget, sign-in or checks failure **holds** the task. It never leads to a dearer model. The
    meter remembers when it or the provider refused a call, because an agent that was refused can still
    end as if it had finished.
-6. It records task type, workflow, models with their levels, tokens, cost, time and outcome.
+7. It records task type, workflow, models with their levels, tokens, cost, time and outcome.
 
 **The measure.** Among the workflows that reach the acceptance rate required for a task type, the best is the one with the lowest
 full cost per accepted result. Failed attempts, retries, reviews and later repairs count as cost. A result is accepted
 when its change is merged and not reverted or repaired within 7 days. The same is looked at again after 30 days. A repair is found by its
 title and by naming the draft or its issue, never by a model's opinion. Without a required
 rate, "always use the cheapest model" would win while leaving work undone.
+
+On a subscription every run looks equally dear, whatever model and level it used. So the tokens of each attempt are recorded and weighed with the
+provider's public prices. That is a measure and not money, so it is never added to what a paid lane spent, and the two are not compared.
+The report suggests a change. A person or an agent makes it, in a reviewed pull request.
 
 ## Nothing runs twice or unseen
 

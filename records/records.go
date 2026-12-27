@@ -15,7 +15,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/devantler-tech/kturbine/budget"
 	"github.com/devantler-tech/kturbine/cascade"
 )
 
@@ -72,6 +71,27 @@ func (b *Book) load() error {
 	if err != nil {
 		return err
 	}
+	whole, err := b.parse(raw)
+	if err != nil {
+		return err
+	}
+	return b.file.Truncate(int64(whole))
+}
+
+// Read returns the book as it is on disk, also while an engine writes it. It takes no
+// new lines.
+func Read(path string) (*Book, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	b := &Book{broken: errors.New("the records were only read")}
+	_, err = b.parse(raw)
+	return b, err
+}
+
+// parse adds the whole lines and returns their length.
+func (b *Book) parse(raw []byte) (int, error) {
 	whole := bytes.LastIndexByte(raw, '\n') + 1
 	for n, text := range bytes.Split(bytes.TrimSuffix(raw[:whole], []byte("\n")), []byte("\n")) {
 		if whole == 0 {
@@ -79,11 +99,11 @@ func (b *Book) load() error {
 		}
 		var l line
 		if err := json.Unmarshal(text, &l); err != nil || (l.Run == nil) == (l.Verdict == nil) {
-			return fmt.Errorf("record %d cannot be read: %w", n+1, errors.Join(err, errors.New("it needs a run or a verdict")))
+			return 0, fmt.Errorf("record %d cannot be read: %w", n+1, errors.Join(err, errors.New("it needs a run or a verdict")))
 		}
 		b.lines = append(b.lines, l)
 	}
-	return b.file.Truncate(int64(whole))
+	return whole, nil
 }
 
 // Close ends the writing.
@@ -215,72 +235,4 @@ func (b *Book) Waiting() []Draft {
 		}
 	}
 	return waiting
-}
-
-// Result is what one workflow did for one type of task.
-type Result struct {
-	Type, Workflow string
-	// Started is every run. In a lost one, the engine died.
-	Started, Running, Lost, Held, Rejected, Drafts int
-	Kept, Repaired, Closed                         int
-	Cost                                           budget.Micro
-}
-
-// Results sums the book up by type and workflow.
-func (b *Book) Results() []Result {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	sums := map[[2]string]*Result{}
-	of := map[string]*Result{}
-	fates := map[string]Fate{}
-	for _, l := range b.lines {
-		if v := l.Verdict; v != nil {
-			fates[v.Pull] = v.Fate
-			continue
-		}
-		key := [2]string{l.Run.Type, l.Run.Workflow}
-		r := sums[key]
-		if r == nil {
-			r = &Result{Type: key[0], Workflow: key[1]}
-			sums[key] = r
-		}
-		if l.Run.Outcome == cascade.Started {
-			r.Started++
-			r.Running++
-			continue
-		}
-		r.Running--
-		r.Cost += l.Run.Cost
-		switch l.Run.Outcome {
-		case cascade.Accepted:
-			r.Drafts++
-			of[l.Run.Pull] = r
-		case cascade.Rejected:
-			r.Rejected++
-		case cascade.Lost:
-			r.Lost++
-		default:
-			r.Held++
-		}
-	}
-	for pull, fate := range fates {
-		r := of[pull]
-		switch {
-		case r == nil:
-		case fate == Kept:
-			r.Kept++
-		case fate == Repaired:
-			r.Repaired++
-		default:
-			r.Closed++
-		}
-	}
-	var all []Result
-	for _, r := range sums {
-		all = append(all, *r)
-	}
-	slices.SortFunc(all, func(a, b Result) int {
-		return cmp.Or(cmp.Compare(a.Type, b.Type), cmp.Compare(a.Workflow, b.Workflow))
-	})
-	return all
 }
