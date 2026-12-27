@@ -140,28 +140,47 @@ func (c *Client) call(ctx context.Context, agent, method string, params, result 
 }
 
 // Run implements cascade.Runner.
-func (c *Client) Run(ctx context.Context, run string, step cascade.Step, task cascade.Task, evidence string) (string, error) {
+func (c *Client) Run(ctx context.Context, run string, step cascade.Step, task cascade.Task, evidence string) (string, *cascade.Tokens, error) {
 	agent, exists := c.Agents[step.Lane]
 	if !exists {
-		return "", fmt.Errorf("no Agent for lane %q", step.Lane)
+		return "", nil, fmt.Errorf("no Agent for lane %q", step.Lane)
 	}
 	if step.Model == "" || strings.Contains(strings.ToLower(step.Model), "fable") {
-		return "", fmt.Errorf("lane %s may not run with model %q", step.Lane, step.Model)
+		return "", nil, fmt.Errorf("lane %s may not run with model %q", step.Lane, step.Model)
+	}
+	if step.Effort == "" {
+		return "", nil, fmt.Errorf("lane %s may not run without a reasoning level", step.Lane)
 	}
 	if Claude(step.Model) && !c.Alone[step.Lane] {
-		return "", fmt.Errorf("lane %s may not run a Claude model while its sub-agents are not off", step.Lane)
+		return "", nil, fmt.Errorf("lane %s may not run a Claude model while its sub-agents are not off", step.Lane)
 	}
 	if c.Limit <= 0 || c.Grace <= 0 {
-		return "", errors.New("a session needs a time limit")
+		return "", nil, errors.New("a session needs a time limit")
 	}
 	free, err := c.hold(step.Lane)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	defer free()
 	if err := c.endLeftover(ctx, step.Lane); err != nil {
-		return "", err
+		return "", nil, err
 	}
+	done, err := c.session(ctx, agent, run, step, task, evidence)
+	used := done.tokens()
+	if err != nil {
+		return "", used, err
+	}
+	var answer []string // a tool call ends one text and begins the next
+	for _, artifact := range done.Artifacts {
+		answer = append(answer, text(artifact.Parts))
+	}
+	workspace, err := c.Collect(ctx, task, strings.Join(answer, "\n"))
+	return workspace, used, err
+}
+
+// session runs one session to its end and returns it as kagent showed it last. Without
+// an error it is complete, and the harness said that it was the wanted model and level.
+func (c *Client) session(ctx context.Context, agent, run string, step cascade.Step, task cascade.Task, evidence string) (a2aTask, error) {
 
 	// The patch is applied to the issue's repository, so the agent has to know it.
 	prompt := "This task is the GitHub issue " + task.ID + ".\n\n" + task.Prompt
@@ -173,41 +192,38 @@ func (c *Client) Run(ctx context.Context, run string, step cascade.Step, task ca
 	}
 	release, err := c.Open(step.Lane, run)
 	if err != nil {
-		return "", err
+		return a2aTask{}, err
 	}
 	n := &note{Agent: agent, Run: run, Claim: task.Claim, Message: message{ID: rand.Text(), Role: "ROLE_USER", Parts: []part{{Text: prompt}}}}
 	if err := c.save(step.Lane, n); err != nil {
-		return "", errors.Join(err, release(), c.forget(step.Lane))
+		return a2aTask{}, errors.Join(err, release(), c.forget(step.Lane))
 	}
 	done, err := c.work(ctx, step, n)
 	// The lane closes first, so a session that will not end cannot spend.
 	trouble := release()
 	if err != nil && done.ended() { // nothing is left to cancel
-		return "", errors.Join(err, trouble, c.forget(step.Lane))
+		return done, errors.Join(err, trouble, c.forget(step.Lane))
 	}
 	if err != nil {
 		if left := c.end(ctx, step.Lane, n); left != nil {
-			return "", errors.Join(err, trouble, left)
+			return done, errors.Join(err, trouble, left)
 		}
-		return "", errors.Join(err, trouble, c.forget(step.Lane))
+		return done, errors.Join(err, trouble, c.forget(step.Lane))
 	}
 	if err := c.forget(step.Lane); err != nil {
-		return "", err
+		return done, err
 	}
-	if done.Status.State != "TASK_STATE_COMPLETED" {
-		return "", errors.Join(fmt.Errorf("the session ended as %s: %s", done.Status.State, text(done.Status.Message.Parts)), trouble)
+	switch {
+	case done.Status.State != "TASK_STATE_COMPLETED":
+		return done, errors.Join(fmt.Errorf("the session ended as %s: %s", done.Status.State, text(done.Status.Message.Parts)), trouble)
+	case trouble != nil:
+		return done, fmt.Errorf("the Agent worked without all its model calls: %w", trouble)
+	case len(done.models()) == 0:
+		return done, errors.New("the harness does not say which model answered")
+	case len(done.efforts()) == 0:
+		return done, errors.New("the harness does not say at which effort it ran")
 	}
-	if trouble != nil {
-		return "", fmt.Errorf("the Agent worked without all its model calls: %w", trouble)
-	}
-	if len(done.models()) == 0 {
-		return "", errors.New("the harness does not say which model answered")
-	}
-	var answer []string // a tool call ends one text and begins the next
-	for _, artifact := range done.Artifacts {
-		answer = append(answer, text(artifact.Parts))
-	}
-	return c.Collect(ctx, task, strings.Join(answer, "\n"))
+	return done, nil
 }
 
 // work starts the session and waits for its end, or for the first wrong model.

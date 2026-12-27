@@ -20,18 +20,37 @@ type Task struct {
 	Claim string `json:"-"`
 }
 
-// Step is one lane in a workflow. Model is the only one that may answer;
-// the runner holds the task when the harness names another or none.
+// Step is one lane in a workflow. Only this Model may answer, and only at this
+// Effort, its reasoning level: the runner holds the task when the harness names
+// another or none.
 type Step struct {
-	Lane  string `json:"lane"`
-	Model string `json:"model"`
+	Lane   string `json:"lane"`
+	Model  string `json:"model"`
+	Effort string `json:"effort"`
 }
 
-// Workflow is the reviewed choice for a task type: one step is a single run,
+// Workflow is one reviewed option for a task type: one step is a single run,
 // two are a cascade.
 type Workflow struct {
 	Name  string `json:"name"`
 	Steps []Step `json:"steps"`
+}
+
+// Choice holds the reviewed options for a task type. They take turns.
+type Choice struct {
+	// Accepted is the share of finished tasks whose result has to be accepted, up to 1.
+	// Only a comparison needs it.
+	Accepted float64    `json:"accepted,omitempty"`
+	Options  []Workflow `json:"options"`
+}
+
+// Tokens is what an attempt used, as the harness counted it. Input leaves out what was
+// read from or written to the provider's cache, and Output includes the reasoning.
+type Tokens struct {
+	Input   int64 `json:"input"`
+	Cached  int64 `json:"cached"`
+	Written int64 `json:"written"`
+	Output  int64 `json:"output"`
 }
 
 // Outcome says how a task or attempt ended.
@@ -60,6 +79,7 @@ type Attempt struct {
 	Step    Step         `json:"step"`
 	Outcome Outcome      `json:"outcome"`
 	Cost    budget.Micro `json:"costMicroUSD"`
+	Tokens  *Tokens      `json:"tokens,omitempty"` // nothing if the harness did not say
 	Seconds float64      `json:"seconds"`
 	Detail  string       `json:"detail,omitempty"`
 }
@@ -70,6 +90,7 @@ type Record struct {
 	Task     string       `json:"task"`
 	Type     string       `json:"type"`
 	Workflow string       `json:"workflow"`
+	Steps    []Step       `json:"steps"` // the whole workflow, also what was not needed
 	Outcome  Outcome      `json:"outcome"`
 	Cost     budget.Micro `json:"costMicroUSD"`
 	// Before is what the task had cost before this run.
@@ -80,9 +101,10 @@ type Record struct {
 }
 
 // Runner lets a lane's agent work on the task in its own fresh workspace and
-// returns that workspace. Evidence holds the failed checks of the attempt before.
+// returns that workspace, and the tokens it used if they are known. Evidence holds
+// the failed checks of the attempt before.
 type Runner interface {
-	Run(ctx context.Context, run string, step Step, task Task, evidence string) (workspace string, err error)
+	Run(ctx context.Context, run string, step Step, task Task, evidence string) (workspace string, used *Tokens, err error)
 }
 
 // Gate runs the task's checks on a workspace. An error means the checks could
@@ -190,7 +212,7 @@ func (e *Engine) Run(ctx context.Context, task Task, flow Workflow) (Record, err
 
 func (e *Engine) work(ctx context.Context, task Task, flow Workflow) (Record, error) {
 	started := e.Now()
-	record := Record{Time: started.UTC(), Task: task.ID, Type: task.Type, Workflow: flow.Name, Outcome: Held, Before: e.Ledger.Totals(task.ID).Run}
+	record := Record{Time: started.UTC(), Task: task.ID, Type: task.Type, Workflow: flow.Name, Steps: flow.Steps, Outcome: Held, Before: e.Ledger.Totals(task.ID).Run}
 	// The budget knows the task by its ID, so its limit covers every attempt and
 	// every later try.
 	run := task.ID
@@ -240,7 +262,8 @@ func (e *Engine) attempt(ctx context.Context, run string, step Step, task Task, 
 		a.Detail = err.Error()
 		return a, nil
 	}
-	workspace, err := e.Runner.Run(ctx, run, step, task, *evidence)
+	workspace, used, err := e.Runner.Run(ctx, run, step, task, *evidence)
+	a.Tokens = used
 	if err != nil {
 		a.Detail = errors.Join(err, context.Cause(ctx)).Error()
 		return a, err

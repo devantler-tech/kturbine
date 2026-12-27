@@ -73,7 +73,7 @@ func TestTheWholeChain(t *testing.T) {
 		if strings.HasSuffix(r.URL.Path, "/strong") {
 			answer = "=== RESULT ===\ntitle: fix: count to two\nwhy: It stopped at one.\nwhat: It goes on.\n=== PATCH ===\ndiff --git a/count b/count\n--- a/count\n+++ b/count\n@@ -1 +1 @@\n-one\n+two\n=== END ==="
 		}
-		text, _ := json.Marshal("[lane] the run starts on m\n" + answer)
+		text, _ := json.Marshal("[lane] the run starts on m\n[lane] this turn ran at high effort\n" + answer)
 		_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","result":{"task":{"id":"s%d","status":{"state":"TASK_STATE_COMPLETED"},"artifacts":[{"parts":[{"text":%s}]}]}}}`, len(asked), text)
 	}))
 	defer agents.Close()
@@ -158,7 +158,7 @@ func TestTheWholeChain(t *testing.T) {
 		Untouched: github.Untouched, Publish: github.Publish, Settle: github.Settle, Discard: os.RemoveAll, Save: book.Add, Now: time.Now,
 	}
 	record, err := engine.Run(context.Background(), cascade.Task{ID: "o/r#7", Type: "fix", Prompt: "Count to two." + work.Instructions},
-		cascade.Workflow{Name: "cascade", Steps: []cascade.Step{{Lane: "cheap", Model: "m"}, {Lane: "strong", Model: "m"}}})
+		cascade.Workflow{Name: "cascade", Steps: []cascade.Step{{Lane: "cheap", Model: "m", Effort: "high"}, {Lane: "strong", Model: "m", Effort: "high"}}})
 	if err != nil || record.Outcome != cascade.Accepted || record.Pull != "o/r#5" || len(record.Attempts) != 2 {
 		t.Fatalf("%+v %v", record, err)
 	}

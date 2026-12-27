@@ -74,7 +74,7 @@ func (w *world) read() (*a2atype.Task, error) {
 	}
 	if w.reads == w.endAt && !w.task.Status.State.Terminal() {
 		w.set(a2atype.TaskStateCompleted)
-		w.task.History = append(w.task.History, a2atype.NewMessage(a2atype.MessageRoleAgent, a2atype.NewTextPart("[lane] this turn was served by m")))
+		w.task.History = append(w.task.History, a2atype.NewMessage(a2atype.MessageRoleAgent, a2atype.NewTextPart("[lane] this turn was served by m\n[lane] this turn ran at high effort")))
 		w.task.Artifacts = []*a2atype.Artifact{{ID: "a", Parts: a2atype.ContentParts{a2atype.NewTextPart("the "), a2atype.NewTextPart("answer")}}}
 	}
 	saved := *w.task
@@ -222,7 +222,7 @@ func TestEngineClientAgainstKagent(t *testing.T) {
 			if tc.grace == 0 {
 				tc.grace = 20 * time.Second
 			}
-			answer, err := make(tc.lost, tc.grace).Run(t.Context(), "r", cascade.Step{Lane: "a", Model: "m"}, cascade.Task{ID: "o/r#1", Prompt: "p", Claim: "proof"}, "")
+			answer, _, err := make(tc.lost, tc.grace).Run(t.Context(), "r", cascade.Step{Lane: "a", Model: "m", Effort: "high"}, cascade.Task{ID: "o/r#1", Prompt: "p", Claim: "proof"}, "")
 			if answer != tc.answer || (err == nil) != (tc.answer != "") {
 				t.Fatalf("answer %q, %v", answer, err)
 			}

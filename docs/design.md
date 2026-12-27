@@ -3,7 +3,8 @@
 ## In short
 
 - KTurbine, called the engine below, is a small Go program above kagent. It chooses the workflow and the models for each task
-  and starts the matching kagent agent. A **lane** is one such agent with one fixed model and one way of paying.
+  and starts the matching kagent agent. A **lane** is one such agent with one fixed model, one fixed reasoning level and one way of
+  paying.
 - **Subscriptions** do the work first, through the providers' own tools. They give the most for the money.
 - Calls that cost money per token go through the engine's own **meter**. It reserves the most a call can cost and refuses it if
   that would cross a limit.
@@ -14,7 +15,8 @@
 1. The engine only decides which models do a task and how. It does not decide which work matters.
 2. Review, green checks and drafts first stay as they are. The engine adds no gate and removes none.
 3. Learning only changes the choice of models and workflow, and only by a reviewed pull request.
-4. Each agent has one fixed model.
+4. Each agent has one fixed model and one fixed reasoning level. How hard a model thinks changes the price and the result about as
+   much as the model does, so the two are always chosen, checked and recorded together.
 
 ## How a task runs
 
@@ -22,7 +24,7 @@ Choosing happens once per task, above kagent. A router between an agent and a mo
 subscription lanes, which must use the providers' own tools, and it does not know whether the task succeeded.
 
 1. The engine takes a task that has checks a machine can run.
-2. It picks the reviewed workflow for that type of task:
+2. It picks the reviewed workflow for that type of task. If there are several, they take turns, so each gets the same kind of work:
    - **Single:** one model. The default until results show something better.
    - **Cascade:** a cheaper model, then a stronger one once if the checks fail, with the evidence.
    - **Critique:** another provider's model reads the draft. Not built.
@@ -32,7 +34,7 @@ subscription lanes, which must use the providers' own tools, and it does not kno
 5. A provider, budget, sign-in or checks failure **holds** the task. It never leads to a dearer model. The
    meter remembers when it or the provider refused a call, because an agent that was refused can still
    end as if it had finished.
-6. It records task type, workflow, models, cost, time and outcome.
+6. It records task type, workflow, models with their levels, tokens, cost, time and outcome.
 
 **The measure.** Among the workflows that reach the acceptance rate required for a task type, the best is the one with the lowest
 full cost per accepted result. Failed attempts, retries, reviews and later repairs count as cost. A result is accepted

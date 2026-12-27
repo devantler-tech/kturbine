@@ -96,7 +96,7 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","error":{"code":-32001,"message":"task not found"}}`))
 		return
 	case "BIG":
-		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","result":{"id":"` + id + `","history":[{"role":"ROLE_AGENT","parts":[{"text":"[lane] this turn was served by m"},{"text":"` + strings.Repeat("\\n", 20<<20) + `"}]}],"status":{"state":"TASK_STATE_COMPLETED"},"artifacts":[{"parts":[{"text":"fix"}]},{"parts":[{"text":"!"}]}]}}`))
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","result":{"id":"` + id + `","history":[{"role":"ROLE_AGENT","parts":[{"text":"[lane] this turn was served by m\n[lane] this turn ran at high effort"},{"text":"` + strings.Repeat("\\n", 20<<20) + `"}]}],"status":{"state":"TASK_STATE_COMPLETED"},"artifacts":[{"parts":[{"text":"fix"}]},{"parts":[{"text":"!"}]}]}}`))
 		return
 	case "NULL":
 		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","result":null}`))
@@ -124,7 +124,7 @@ func start(t *testing.T, f *fake) *Client {
 	t.Helper()
 	f.tasks = map[string]string{}
 	if f.history == nil {
-		f.history = []string{"[lane] this turn was served by m"}
+		f.history = []string{"[lane] this turn was served by m\n[lane] this turn ran at high effort"}
 	}
 	if f.cancel == nil {
 		f.cancel = []string{"CANCELED"}
@@ -145,7 +145,8 @@ func start(t *testing.T, f *fake) *Client {
 }
 
 func run(c *Client) (string, error) {
-	return c.Run(context.Background(), "r", cascade.Step{Lane: "a", Model: "m"}, cascade.Task{Prompt: "p", Claim: "new proof"}, "want 3")
+	got, _, err := c.Run(context.Background(), "r", cascade.Step{Lane: "a", Model: "m", Effort: "high"}, cascade.Task{Prompt: "p", Claim: "new proof"}, "want 3")
+	return got, err
 }
 
 func noted(c *Client) bool { _, err := os.Stat(c.path("a")); return err == nil }
@@ -312,7 +313,7 @@ func TestWhatARunNeeds(t *testing.T) {
 			c := start(t, f)
 			lane = "a"
 			change(c)
-			if _, err := c.Run(context.Background(), "r", cascade.Step{Lane: lane, Model: "m"}, cascade.Task{}, ""); err == nil || len(f.seen()) != 0 {
+			if _, _, err := c.Run(context.Background(), "r", cascade.Step{Lane: lane, Model: "m", Effort: "high"}, cascade.Task{}, ""); err == nil || len(f.seen()) != 0 {
 				t.Fatalf("started: %v %v", err, f.seen())
 			}
 		})
@@ -324,7 +325,7 @@ func TestASessionEndsEvenWhenTheEngineIsToldToStop(t *testing.T) {
 	c := start(t, f)
 	ctx, stop := context.WithCancel(context.Background())
 	c.Allowed = func() error { stop(); return nil }
-	_, err := c.Run(ctx, "r", cascade.Step{Lane: "a", Model: "m"}, cascade.Task{Prompt: "p", Claim: "new proof"}, "")
+	_, _, err := c.Run(ctx, "r", cascade.Step{Lane: "a", Model: "m", Effort: "high"}, cascade.Task{Prompt: "p", Claim: "new proof"}, "")
 	if !errors.Is(err, context.Canceled) || f.cancels != 1 || noted(c) {
 		t.Fatalf("err %v, cancelled %d times, note left %v", err, f.cancels, noted(c))
 	}

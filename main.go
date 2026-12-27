@@ -15,7 +15,9 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
+
 	"strings"
 	"syscall"
 	"time"
@@ -36,9 +38,9 @@ type config struct {
 	State string `json:"state"`
 	// Stop is the stop switch: while this file exists, nothing starts. Its directory has to exist.
 	Stop string `json:"stop"`
-	// Workflows maps a type of task to the reviewed choice for it.
-	Workflows map[string]cascade.Workflow `json:"workflows"`
-	Lanes     map[string]lane             `json:"lanes"`
+	// Workflows maps a type of task to the reviewed options for it.
+	Workflows map[string]cascade.Choice `json:"workflows"`
+	Lanes     map[string]lane           `json:"lanes"`
 	Kagent    struct {
 		URL     string            `json:"url"`
 		Headers map[string]string `json:"headers"`
@@ -239,22 +241,50 @@ func (c *config) check() error {
 			return fmt.Errorf("meter: %w", err)
 		}
 	}
-	for kind, flow := range c.Workflows {
+	for kind, choice := range c.Workflows {
+		if err := c.choice(choice); err != nil {
+			return fmt.Errorf("workflow for %s: %w", kind, err)
+		}
+	}
+	return nil
+}
+
+var effort = regexp.MustCompile(`^[a-z]+$`)
+
+func (c *config) choice(choice cascade.Choice) error {
+	if len(choice.Options) == 0 {
+		return errors.New("it needs an option")
+	}
+	if !(choice.Accepted >= 0 && choice.Accepted <= 1) || len(choice.Options) > 1 && choice.Accepted == 0 {
+		return errors.New("several options need accepted, the share that has to be accepted, above 0 and up to 1")
+	}
+	for i, flow := range choice.Options {
+		if flow.Name == "" || len(flow.Steps) == 0 {
+			return errors.New("an option needs a name and its steps")
+		}
+		for _, other := range choice.Options[:i] {
+			if other.Name == flow.Name || slices.Equal(other.Steps, flow.Steps) {
+				return fmt.Errorf("the options %q and %q are the same", other.Name, flow.Name)
+			}
+		}
 		for _, step := range flow.Steps {
 			if _, exists := c.Lanes[step.Lane]; !exists {
-				return fmt.Errorf("workflow for %s: there is no lane %q", kind, step.Lane)
+				return fmt.Errorf("there is no lane %q", step.Lane)
 			}
 			if step.Model == "" {
-				return fmt.Errorf("workflow for %s: lane %q needs its model", kind, step.Lane)
+				return fmt.Errorf("lane %q needs its model", step.Lane)
+			}
+			if !effort.MatchString(step.Effort) {
+				return fmt.Errorf("lane %q needs its effort, the reasoning level, such as high", step.Lane)
 			}
 			if strings.Contains(strings.ToLower(step.Model), "fable") {
-				return fmt.Errorf("workflow for %s: a Fable model may not run here", kind)
+				return errors.New("a Fable model may not run here")
 			}
 			if p := c.Lanes[step.Lane].Paid; p != nil && p.Model != step.Model {
-				return fmt.Errorf("workflow for %s: lane %q pays for %s, not for %s", kind, step.Lane, p.Model, step.Model)
+				return fmt.Errorf("lane %q pays for %s, not for %s", step.Lane, p.Model, step.Model)
 			}
 			if kagent.Claude(step.Model) && c.Lanes[step.Lane].SubAgents != "off" {
-				return fmt.Errorf("workflow for %s: lane %q runs a Claude model, so it needs subAgents: off", kind, step.Lane)
+				return fmt.Errorf("lane %q runs a Claude model, so it needs subAgents: off", step.Lane)
 			}
 		}
 	}
@@ -459,7 +489,7 @@ func (c *config) run(ctx context.Context, out io.Writer, plans map[string]checks
 		return err
 	}
 	task.Prompt += work.Instructions
-	record, err := engine.Run(ctx, *task, c.Workflows[task.Type])
+	record, err := engine.Run(ctx, *task, book.Next(task.Type, c.Workflows[task.Type].Options))
 	if errors.Is(err, cascade.ErrStillRunning) || errors.Is(err, cascade.ErrUnsettled) {
 		left := insist(ctx, finish)
 		if err = errors.Join(err, left); left == nil {

@@ -30,9 +30,9 @@ func TestOnlyTheWantedModelMayAnswer(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			for _, states := range [][]string{{"COMPLETED"}, {"WORKING", "COMPLETED"}} {
-				f := &fake{states: states, history: tc.said}
+				f := &fake{states: states, history: append(slices.Clone(tc.said), "[lane] this turn ran at high effort")}
 				c := start(t, f)
-				got, err := c.Run(context.Background(), "r", cascade.Step{Lane: "a", Model: model}, cascade.Task{Prompt: "p", Claim: "c"}, "")
+				got, _, err := c.Run(context.Background(), "r", cascade.Step{Lane: "a", Model: model, Effort: "high"}, cascade.Task{Prompt: "p", Claim: "c"}, "")
 				if tc.want == "" && (err != nil || got != "fix\n!") || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
 					t.Fatalf("got %q, %v", got, err)
 				}
@@ -49,12 +49,12 @@ func TestOnlyTheWantedModelMayAnswer(t *testing.T) {
 	f := &fake{states: []string{"COMPLETED"}}
 	c := start(t, f)
 	c.Alone = nil
-	if _, err := c.Run(context.Background(), "r", cascade.Step{Lane: "a", Model: model}, cascade.Task{}, ""); err == nil || !strings.Contains(err.Error(), "sub-agents are not off") || len(f.seen()) != 0 {
+	if _, _, err := c.Run(context.Background(), "r", cascade.Step{Lane: "a", Model: model, Effort: "high"}, cascade.Task{}, ""); err == nil || !strings.Contains(err.Error(), "sub-agents are not off") || len(f.seen()) != 0 {
 		t.Fatalf("a Claude lane with sub-agents: %v, %v", err, f.seen())
 	}
 	for _, model := range []string{"", "claude-Fable-5-2"} {
 		f := &fake{states: []string{"COMPLETED"}}
-		if _, err := start(t, f).Run(context.Background(), "r", cascade.Step{Lane: "a", Model: model}, cascade.Task{}, ""); err == nil || len(f.seen()) != 0 {
+		if _, _, err := start(t, f).Run(context.Background(), "r", cascade.Step{Lane: "a", Model: model, Effort: "high"}, cascade.Task{}, ""); err == nil || len(f.seen()) != 0 {
 			t.Fatalf("model %q: %v, %v", model, err, f.seen())
 		}
 	}
@@ -77,7 +77,7 @@ func TestALaneWithoutSubAgents(t *testing.T) {
 				f := &fake{states: states, tools: []string{tc.tool}}
 				c := start(t, f)
 				c.Alone["a"] = tc.alone
-				got, err := c.Run(context.Background(), "r", cascade.Step{Lane: "a", Model: "m"}, cascade.Task{Prompt: "p", Claim: "c"}, "")
+				got, _, err := c.Run(context.Background(), "r", cascade.Step{Lane: "a", Model: "m", Effort: "high"}, cascade.Task{Prompt: "p", Claim: "c"}, "")
 				if tc.want == "" && (err != nil || strings.TrimSpace(got) != "fix\n!") || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
 					t.Fatalf("got %q, %v", got, err)
 				}
@@ -87,6 +87,62 @@ func TestALaneWithoutSubAgents(t *testing.T) {
 				if strings.Contains(f.prompt, "Work alone") != tc.alone || noted(c) {
 					t.Fatalf("prompt %q, lane closed %v", f.prompt, noted(c))
 				}
+			}
+		})
+	}
+}
+
+func TestOnlyTheWantedEffort(t *testing.T) {
+	const served, ran = "[lane] this turn was served by m", "[lane] this turn ran at high effort"
+	for name, tc := range map[string]struct {
+		said []string
+		want string // the error
+	}{
+		"the right one":         {[]string{served, ran}, ""},
+		"another one":           {[]string{served, "[lane] this turn ran at low effort"}, "ran at low"},
+		"an agent that says so": {[]string{served, "[lane] this turn ran at low effort", ran}, "ran at low"},
+		"nobody says":           {[]string{served, "I said: " + ran}, "does not say at which effort"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := &fake{states: []string{"WORKING", "COMPLETED"}, history: tc.said}
+			c := start(t, f)
+			got, err := run(c)
+			if tc.want == "" && (err != nil || got != "fix\n!") || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Fatalf("got %q, %v", got, err)
+			}
+			if early := strings.Contains(tc.want, "ran at"); early != slices.Contains(f.seen(), "CancelTask") || noted(c) {
+				t.Fatalf("cancelled wrongly: %v", f.seen())
+			}
+		})
+	}
+	f := &fake{states: []string{"COMPLETED"}}
+	if _, _, err := start(t, f).Run(context.Background(), "r", cascade.Step{Lane: "a", Model: "m"}, cascade.Task{}, ""); err == nil || len(f.seen()) != 0 {
+		t.Fatalf("no effort: %v, %v", err, f.seen())
+	}
+}
+
+func TestTheTokensAreTheHarnesss(t *testing.T) {
+	const served, line = "[lane] this turn was served by m\n[lane] this turn ran at high effort", "[lane] this turn used 1 input, 20 cached, 3 written, 40 output tokens"
+	want := cascade.Tokens{Input: 1, Cached: 20, Written: 3, Output: 40}
+	for name, tc := range map[string]struct {
+		said  []string
+		state string
+		known bool
+	}{
+		"said":           {[]string{served, line}, "COMPLETED", true},
+		"a failed one":   {[]string{served, line}, "FAILED", true},
+		"nobody says":    {[]string{served}, "COMPLETED", false},
+		"said twice":     {[]string{served, line, line}, "COMPLETED", false},
+		"in a sentence":  {[]string{served, "It was " + line}, "COMPLETED", false},
+		"a huge number":  {[]string{served, strings.Replace(line, "40", strings.Repeat("9", 30), 1)}, "COMPLETED", false},
+		"below zero":     {[]string{served, strings.Replace(line, "40", "-4", 1)}, "COMPLETED", false},
+		"the wrong lane": {[]string{"[lane] this turn was served by x", line}, "COMPLETED", true}, // it was spent
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := start(t, &fake{states: []string{tc.state}, history: tc.said})
+			_, got, _ := c.Run(context.Background(), "r", cascade.Step{Lane: "a", Model: "m", Effort: "high"}, cascade.Task{Prompt: "p", Claim: "c"}, "")
+			if tc.known != (got != nil) || tc.known && *got != want {
+				t.Fatalf("got %+v", got)
 			}
 		})
 	}
