@@ -82,7 +82,9 @@ func TestTheHeldBackTestsJudge(t *testing.T) {
 	if err := gate.Download(t.Context(), *task.Repeat, merged, task.Repeat.Modules); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := exec.Command("tar", "-tf", task.Repeat.Modules).CombinedOutput(); err != nil || !strings.Contains(string(out), "go/pkg/mod/github.com/google/uuid@v1.6.0/uuid.go") {
+	// Only what was downloaded. Unpacked, it would be several times the size.
+	out, err := exec.Command("tar", "-tf", task.Repeat.Modules).CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "go/pkg/mod/cache/download/github.com/google/uuid/@v/v1.6.0.zip\n") || strings.Contains(string(out), "uuid@v1.6.0") {
 		t.Fatalf("the modules: %v\n%.900s", err, out)
 	}
 	// The merged change passes its own check, and the code before it fails.

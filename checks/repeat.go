@@ -136,7 +136,7 @@ func repeatPlan(ctx context.Context, r cascade.Repeat, w *work.Work, tree string
 		skip = "-skip " + quote("^("+strings.Join(r.Skip, "|")+")$") + " "
 	}
 	plan := GoPlan(20 * time.Minute)
-	// An agent may unpack the modules with a tar that can't write into a read-only directory.
+	// Fetch deletes the unpacked copies, and can't do that in read-only directories.
 	plan.Env["GOFLAGS"] += " -modcacherw"
 	plan.Check = "export GOPROXY=off\n"
 	if len(format) > 0 {
@@ -148,8 +148,11 @@ func repeatPlan(ctx context.Context, r cascade.Repeat, w *work.Work, tree string
 		names = append(names, quote(at))
 	}
 	enter, packages := "cd "+quote("./"+r.Dir)+"\n", strings.Join(names, " ")
-	// It runs nothing of the repository, and gets only what these packages import.
-	plan.Fetch = enter + "go list -deps -test " + packages + " >/dev/null"
+	// It runs nothing of the repository, and gets only what these packages import. The unpacked
+	// copies are several times the size, and Go makes them again without network.
+	plan.Fetch = enter + "go list -deps -test " + packages + ` >/dev/null
+mkdir -p "$GOPATH/pkg/mod"
+find "$GOPATH/pkg/mod" -mindepth 1 -maxdepth 1 ! -name cache -exec rm -rf {} +`
 	plan.Check += enter + "go vet " + packages + "\ngo test -count=1 " + skip + packages
 	return plan, nil
 }
