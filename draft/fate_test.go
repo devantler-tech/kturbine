@@ -1,0 +1,106 @@
+package draft
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/devantler-tech/kturbine/records"
+)
+
+func TestWhatBecameOfADraft(t *testing.T) {
+	merged := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	day := func(n float64) time.Time { return merged.Add(time.Duration(n * 24 * float64(time.Hour))) }
+	stamp := func(n float64) string { return day(n).Format(time.RFC3339) }
+	mention := func(title, repo string, n float64) string {
+		return fmt.Sprintf(`{"source":{"title":%q,"mergedAt":%q,"repository":{"nameWithOwner":%q}}}`, title, stamp(n), repo)
+	}
+	const itself = `{"source":{"title":"fix: count","mergedAt":"2026-01-01T00:00:00Z","repository":{"nameWithOwner":"o/r"}}}`
+	for name, tc := range map[string]struct {
+		state       string
+		pull, issue string // what their timelines hold
+		kept        bool
+		now         float64 // days after it was merged or closed
+		want        records.Fate
+		err         string
+	}{
+		"open":                       {state: "OPEN", now: 99},
+		"merged a moment ago":        {state: "MERGED", now: 6.9},
+		"kept":                       {state: "MERGED", issue: itself, now: 7, want: records.Kept},
+		"kept, too early again":      {state: "MERGED", kept: true, now: 29.9},
+		"kept for good":              {state: "MERGED", issue: itself, kept: true, now: 30, want: records.Kept},
+		"reverted":                   {state: "MERGED", pull: mention(`Revert "fix: count"`, "o/r", 1), now: 7, want: records.Repaired},
+		"repaired through the issue": {state: "MERGED", issue: itself + "," + mention("fix(x)!: count again", "o/r", 6), now: 8, want: records.Repaired},
+		"opened again":               {state: "MERGED", issue: `{"createdAt":"` + stamp(2) + `"}`, now: 8, want: records.Repaired},
+		"opened again before":        {state: "MERGED", issue: `{"createdAt":"` + stamp(-2) + `"}`, now: 8, want: records.Kept},
+		"repaired after the look":    {state: "MERGED", pull: mention("fix: count", "o/r", 8), now: 9, want: records.Kept},
+		"repaired before the second": {state: "MERGED", pull: mention("fix: count", "o/r", 8), kept: true, now: 40, want: records.Repaired},
+		"repaired after both":        {state: "MERGED", pull: mention("fix: count", "o/r", 31), kept: true, now: 40, want: records.Kept},
+		"a feature that names it":    {state: "MERGED", pull: mention("feat: fix more", "o/r", 1) + `,{"source":{}},{}`, now: 7, want: records.Kept},
+		"a word like fix":            {state: "MERGED", pull: mention("fixtures: more", "o/r", 1), now: 7, want: records.Kept},
+		"somebody else's fix":        {state: "MERGED", pull: mention("fix: count", "a/b", 1), now: 7, want: records.Kept},
+		"a fix that is not merged":   {state: "MERGED", pull: `{"source":{"title":"fix: x","mergedAt":null,"repository":{"nameWithOwner":"o/r"}}}`, now: 7, want: records.Kept},
+		"closed a moment ago":        {state: "CLOSED", now: 6.9},
+		"closed":                     {state: "CLOSED", now: 7, want: records.Closed},
+		"kept, but never merged":     {state: "CLOSED", kept: true, now: 40, err: "never merged"},
+		"an unknown state":           {state: "NEW", now: 40, err: "NEW"},
+		"GitHub is down":             {now: 40, err: "HTTP 502"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				raw, _ := io.ReadAll(r.Body)
+				if !strings.Contains(string(raw), `"variables":{"issue":7,"name":"r","owner":"o","pull":9}`) {
+					t.Errorf("asked %s", raw)
+				}
+				at := `"` + stamp(0) + `"`
+				mergedAt := "null"
+				switch tc.state {
+				case "":
+					w.WriteHeader(http.StatusBadGateway)
+					return
+				case "OPEN":
+					at = "null"
+				case "MERGED":
+					mergedAt = at
+				}
+				line := `"timelineItems":{"pageInfo":{"hasPreviousPage":false},"nodes":[%s]}`
+				_, _ = fmt.Fprintf(w, `{"data":{"repository":{"nameWithOwner":"o/r","pullRequest":{"state":%q,"mergedAt":%s,"closedAt":%s,`+line+`},"issue":{`+line+`}}}}`,
+					tc.state, mergedAt, at, tc.pull, tc.issue)
+			}))
+			defer server.Close()
+			g := &GitHub{URL: server.URL, HTTP: server.Client(), Token: func(context.Context) (string, error) { return "t", nil }}
+			got, err := g.Fate(context.Background(), records.Draft{Pull: "o/r#9", Task: "o/r#7", Kept: tc.kept}, day(tc.now))
+			if got != tc.want || (err != nil) != (tc.err != "") || err != nil && !strings.Contains(err.Error(), tc.err) {
+				t.Fatalf("got %q, %v", got, err)
+			}
+		})
+	}
+}
+
+func TestADraftWithTooMuchHistory(t *testing.T) {
+	answer := ""
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, answer) }))
+	defer server.Close()
+	g := &GitHub{URL: server.URL, HTTP: server.Client(), Token: func(context.Context) (string, error) { return "t", nil }}
+	for text, want := range map[string]string{
+		`{"data":{"repository":null}}`:                                            "does not know",
+		`{"data":{"repository":{"pullRequest":{"state":"MERGED"},"issue":null}}}`: "does not know",
+		`{"data":{"repository":{"pullRequest":{"state":"MERGED"},"issue":{}}}}`:   "without a time",
+		`{"data":{"repository":{"pullRequest":{"state":"MERGED","mergedAt":"2026-01-01T00:00:00Z"},"issue":{"timelineItems":{"pageInfo":{"hasPreviousPage":true}}}}}}`: "too much history",
+	} {
+		answer = text
+		if got, err := g.Fate(context.Background(), records.Draft{Pull: "o/r#9", Task: "o/r#7"}, time.Now()); got != "" || err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %q, %v", text, got, err)
+		}
+	}
+	for _, d := range []records.Draft{{Pull: "x", Task: "o/r#7"}, {Pull: "o/r#9"}, {Pull: "o/r#9", Task: "o/other#7"}} {
+		if _, err := g.Fate(context.Background(), d, time.Now()); err == nil {
+			t.Errorf("took %+v", d)
+		}
+	}
+}

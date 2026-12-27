@@ -29,8 +29,8 @@ const (
 	Closed   Fate = "closed"   // never merged
 )
 
-// Verdict says what became of a draft. The look after 30 days may turn kept into
-// repaired, with a verdict of its own. Nothing else changes.
+// Verdict says what became of a draft. A draft that was kept after 7 days gets a second
+// and last verdict after 30: kept or repaired. Nothing else changes.
 type Verdict struct {
 	Time time.Time `json:"time"`
 	Pull string    `json:"pull"`
@@ -103,15 +103,16 @@ func (b *Book) Judge(v Verdict) error {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	known := false
+	known, looks := false, 0
 	var last *Verdict
 	for _, l := range b.lines {
 		known = known || l.Run != nil && v.Pull != "" && l.Run.Pull == v.Pull
 		if l.Verdict != nil && l.Verdict.Pull == v.Pull {
 			last = l.Verdict
+			looks++
 		}
 	}
-	if !known || last != nil && (last.Fate != Kept || v.Fate != Repaired || !v.Time.After(last.Time)) {
+	if !known || looks > 1 || last != nil && (last.Fate != Kept || v.Fate == Closed || !v.Time.After(last.Time)) {
 		return fmt.Errorf("%q is no draft that waits for this verdict", v.Pull)
 	}
 	return b.write(line{Verdict: &v})
@@ -164,20 +165,34 @@ func (b *Book) write(l line) error {
 	return nil
 }
 
-// Open lists the drafts without a verdict, oldest first.
-func (b *Book) Open() []string {
+// Draft is a draft that still waits for a verdict.
+type Draft struct {
+	Pull, Task string
+	Kept       bool // it was kept at the first look, and waits for the second
+}
+
+// Waiting lists the drafts whose last look is still to come, oldest first.
+func (b *Book) Waiting() []Draft {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	var open []string
+	var waiting []Draft
 	for _, l := range b.lines {
 		if l.Run != nil && l.Run.Pull != "" {
-			open = append(open, l.Run.Pull)
+			waiting = append(waiting, Draft{Pull: l.Run.Pull, Task: l.Run.Task})
 		}
-		if l.Verdict != nil {
-			open = slices.DeleteFunc(open, func(p string) bool { return p == l.Verdict.Pull })
+		if v := l.Verdict; v != nil {
+			i := slices.IndexFunc(waiting, func(d Draft) bool { return d.Pull == v.Pull })
+			if i < 0 {
+				continue
+			}
+			if v.Fate == Kept && !waiting[i].Kept {
+				waiting[i].Kept = true
+			} else {
+				waiting = slices.Delete(waiting, i, i+1)
+			}
 		}
 	}
-	return open
+	return waiting
 }
 
 // Result is what one workflow did for one type of task.

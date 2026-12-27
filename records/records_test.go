@@ -88,15 +88,15 @@ func TestResultsSurviveARestart(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, v := range []Verdict{{time.Unix(2, 0), "o/r#1", Kept}, {time.Unix(1, 0), "o/r#1", Repaired}, {time.Unix(2, 0), "o/r#3", Repaired}, {time.Unix(1, 0), "", Kept}, {time.Unix(1, 0), "o/r#9", Kept}, {time.Unix(1, 0), "o/r#4", "fine"}, {time.Time{}, "o/r#4", Kept}} {
+	for _, v := range []Verdict{{time.Unix(2, 0), "o/r#1", Closed}, {time.Unix(1, 0), "o/r#1", Repaired}, {time.Unix(2, 0), "o/r#3", Repaired}, {time.Unix(1, 0), "", Kept}, {time.Unix(1, 0), "o/r#9", Kept}, {time.Unix(1, 0), "o/r#4", "fine"}, {time.Time{}, "o/r#4", Kept}} {
 		if b.Judge(v) == nil {
 			t.Fatalf("took %+v", v)
 		}
 	}
 	want := []Result{{Type: "fix", Workflow: "single", Started: 7, Running: 1, Held: 1, Rejected: 1, Drafts: 4, Kept: 1, Repaired: 1, Closed: 1, Cost: 30}}
 	for _, cut := range []string{"", `{"run":{"ty`} { // the second time, a crash cut the last line off
-		if got := b.Results(); !reflect.DeepEqual(got, want) || !reflect.DeepEqual(b.Open(), []string{"o/r#4"}) {
-			t.Fatalf("got %+v, open %v", got, b.Open())
+		if got := b.Results(); !reflect.DeepEqual(got, want) || !reflect.DeepEqual(b.Waiting(), []Draft{{Pull: "o/r#1", Kept: true}, {Pull: "o/r#4"}}) {
+			t.Fatalf("got %+v, waiting %v", got, b.Waiting())
 		}
 		if err := b.Close(); err != nil {
 			t.Fatal(err)
