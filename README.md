@@ -46,6 +46,7 @@ kturbine -config <settings>                    # only finishes what the last sta
 kturbine -config <settings> -task <task>       # one task; shows the finished change
 kturbine -config <settings> -task <task> -draft   # and opens the draft
 kturbine -config <settings> -judge             # records what became of the drafts
+kturbine -config <settings> -report            # prints what an accepted result costs with each option
 ```
 
 Without `-draft` it still starts the agent, uses up a run and takes the claim on GitHub for that time. The run counts as
@@ -91,6 +92,28 @@ A draft counts as repaired if its issue was opened again, or if a merged pull re
 its issue and its title starts with `fix` or `revert`. A repair that names neither is not seen. While the engine works, the
 records are locked and the command fails.
 
+## What a result costs
+
+`-report` prints a table with a line for every type of task and option, and then a suggestion for each type. It only reads the records,
+also while the engine works. It changes nothing: a new choice is a reviewed change of the settings.
+
+- **Finished** are the tasks whose result is known: the checks failed, or the draft has a verdict. **Accepted** are those with a draft that
+  was kept.
+- **Per accepted** is the cost of all finished tasks, with their failed attempts, divided by the accepted ones. For a subscription that is
+  its runs, and their tokens at the provider's public prices. Nobody pays that amount, it only makes two models or levels comparable.
+  **Paid** is real money. The two are never added up.
+- **Waiting** tasks have a draft without a verdict. **Unmeasured** ones finished, but nobody said what a session used.
+- **Held** and **lost** are runs. They say nothing about a model.
+
+It suggests the cheapest option that reaches `accepted`, and nothing while one of the options has fewer than 30 finished tasks. A failure is
+known at once and a kept draft only after 7 days, so the accepted share starts too low and never too high.
+
+The public prices go into the settings, in dollars per million tokens. `written` is for a provider that charges extra for writing to its cache:
+
+```json
+"listPrices": {"model-a": {"input": 1, "cached": 0.1, "written": 1.25, "output": 5}}
+```
+
 ## The model and its level have to be the right ones
 
 The harness has to say which model answered, in a line such as `[lane] this turn was served by <model>`. Without it, or with
@@ -103,7 +126,7 @@ thought. If the harness can't tell the level, it writes `unknown`, and the task 
 
 A third line says what the session used, with the reasoning as part of the output:
 `[lane] this turn used <n> input, <n> cached, <n> written, <n> output tokens`. It goes into the records. Without it the
-task goes on, but the attempt can't be compared.
+task goes on, but doesn't count in the comparison.
 
 Claude Code's line does not cover sub-agents, so a lane with a Claude model only starts with `"subAgents": "off"` in its
 settings. The agent is then told to work alone, and the session ends at its first call of the tools Agent, Task, Skill or Workflow.

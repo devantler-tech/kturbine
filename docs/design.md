@@ -42,6 +42,10 @@ when its change is merged and not reverted or repaired within 7 days. The same i
 title and by naming the draft or its issue, never by a model's opinion. Without a required
 rate, "always use the cheapest model" would win while leaving work undone.
 
+On a subscription every run looks equally dear, whatever model and level it used. So the tokens of each attempt are recorded and weighed with the
+provider's public prices. That is a measure and not money, so it is never added to what a paid lane spent, and the two are not compared.
+The report suggests a change. A person or an agent makes it, in a reviewed pull request.
+
 ## Nothing runs twice or unseen
 
 Two things keep a task from being worked on or paid for twice. The engine takes the same claim every other agent takes

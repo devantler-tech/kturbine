@@ -64,7 +64,8 @@ func TestResultsSurviveARestart(t *testing.T) {
 		for _, o := range []cascade.Outcome{cascade.Started, outcome} {
 			r := cascade.Record{Type: "fix", Workflow: "single", Outcome: o}
 			if o != cascade.Started {
-				r.Cost, r.Pull = 5, pull
+				r.Task, r.Cost, r.Pull = pull+string(outcome), 5, pull
+				r.Attempts = []cascade.Attempt{{Cost: 5}}
 			} else if outcome == cascade.Started && pull != "" {
 				return
 			}
@@ -93,9 +94,9 @@ func TestResultsSurviveARestart(t *testing.T) {
 			t.Fatalf("took %+v", v)
 		}
 	}
-	want := []Result{{Type: "fix", Workflow: "single", Started: 7, Running: 1, Held: 1, Rejected: 1, Drafts: 4, Kept: 1, Repaired: 1, Closed: 1, Cost: 30}}
+	want := []Result{{Type: "fix", Name: "single", Finished: 4, Accepted: 1, Paid: 20, Waiting: 1, Held: 1}}
 	for _, cut := range []string{"", `{"run":{"ty`} { // the second time, a crash cut the last line off
-		if got := b.Results(); !reflect.DeepEqual(got, want) || !reflect.DeepEqual(b.Waiting(), []Draft{{Pull: "o/r#1", Kept: true}, {Pull: "o/r#4"}}) {
+		if got := b.Results(nil); !reflect.DeepEqual(got, want) || !reflect.DeepEqual(b.Waiting(), []Draft{{Pull: "o/r#1", Task: "o/r#1accepted", Kept: true}, {Pull: "o/r#4", Task: "o/r#4accepted"}}) {
 			t.Fatalf("got %+v, waiting %v", got, b.Waiting())
 		}
 		if err := b.Close(); err != nil {
@@ -116,7 +117,7 @@ func TestResultsSurviveARestart(t *testing.T) {
 	if err := b.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if b, err = Open(path); err != nil || b.Results()[0].Held != 2 {
+	if b, err = Open(path); err != nil || b.Results(nil)[0].Held != 2 {
 		t.Fatalf("%v", err)
 	}
 	if err := b.Close(); err != nil {
@@ -142,7 +143,7 @@ func TestTheLaterLookReplacesTheFirst(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, r := range []cascade.Record{{Task: "a", Outcome: cascade.Started}, {Task: "a", Outcome: cascade.Accepted, Pull: "p"},
+	for _, r := range []cascade.Record{{Task: "a", Outcome: cascade.Started}, {Task: "a", Outcome: cascade.Accepted, Pull: "p", Attempts: []cascade.Attempt{{Cost: 1}}},
 		{Task: "b", Outcome: cascade.Started}, {Task: "a", Outcome: cascade.Started}, {Task: "b", Outcome: cascade.Lost, Cost: 3}} {
 		if err := b.Add(r); err != nil {
 			t.Fatal(err)
@@ -164,15 +165,12 @@ func TestTheLaterLookReplacesTheFirst(t *testing.T) {
 	if n != 1 {
 		t.Fatalf("%d verdicts were taken", n)
 	}
-	if b.Results()[0].Kept == 1 {
+	if b.Results(nil)[0].Accepted == 1 {
 		if err := b.Judge(Verdict{Time: time.Unix(2, 0), Pull: "p", Fate: Repaired}); err != nil {
 			t.Fatal(err)
 		}
-		if r := b.Results()[0]; r.Kept != 0 || r.Repaired != 1 {
-			t.Fatalf("%+v", r)
-		}
 	}
-	if r := b.Results()[0]; r.Lost != 1 || r.Running != 1 || r.Cost != 3 || r.Started != 3 {
+	if r := b.Results(nil)[0]; r.Accepted != 0 || r.Finished != 1 || r.Lost != 1 {
 		t.Fatalf("%+v", r)
 	}
 	if open := b.Unfinished(); len(open) != 1 || open[0].Task != "a" {
