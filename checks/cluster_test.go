@@ -36,6 +36,7 @@ type fakeCluster struct {
 	pods    map[string]*fakePod
 	log     []string
 	answer  func(p *fakePod) string // the Pod's status
+	said    string                  // the end of its log
 	refuse  bool
 	missing bool
 	slow    bool
@@ -156,7 +157,7 @@ func (f *fakeCluster) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		_, _ = io.WriteString(w, `{"metadata":{"deletionTimestamp":"2026-01-01T00:00:00Z"}}`)
 	case strings.HasSuffix(name, "/log"):
-		_, _ = io.WriteString(w, strings.Repeat("y\n", maxEvidence)+"the end")
+		_, _ = io.WriteString(w, strings.Repeat("y\n", maxEvidence)+f.said+"the end")
 	case f.pods[name] == nil || f.missing:
 		http.NotFound(w, r)
 	default:
@@ -180,6 +181,7 @@ func TestTheGateDecidesInACluster(t *testing.T) {
 		refuse, missing bool
 		slow            bool
 		busy            int
+		logged          string
 		passed          bool
 		said, err, log  string
 	}{
@@ -191,6 +193,7 @@ func TestTheGateDecidesInACluster(t *testing.T) {
 		"disrupted":           {changed: strings.Replace(ended("2", ""), `"phase"`, `"conditions":[{"type":"DisruptionTarget","status":"True"}],"phase"`, 1), err: "somebody else", log: first},
 		"it was broken":       {changed: ended("1", ""), base: ended("1", ""), err: "also fail without", log: first + second},
 		"out of memory":       {changed: ended("1", "OOMKilled"), err: "to their end", log: first},
+		"compiler killed":     {changed: ended("1", ""), logged: "x: /go/compile: signal: killed\n", err: "to their end", log: first},
 		"no such program":     {changed: ended("127", ""), err: "to their end", log: first},
 		"hangs":               {changed: running, base: ended("0", ""), said: "did not end", log: first + second},
 		"never started":       {changed: ended("128", "StartError"), err: "to their end", log: first},
@@ -209,7 +212,7 @@ func TestTheGateDecidesInACluster(t *testing.T) {
 			if err := os.WriteFile(token, []byte("secret\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			fake := &fakeCluster{t: t, pods: map[string]*fakePod{}, refuse: tc.refuse, missing: tc.missing, slow: tc.slow, busy: tc.busy}
+			fake := &fakeCluster{t: t, pods: map[string]*fakePod{}, refuse: tc.refuse, missing: tc.missing, slow: tc.slow, busy: tc.busy, said: tc.logged}
 			fake.answer = func(p *fakePod) string {
 				switch {
 				case p.step == "fetch" && tc.fetch != "":

@@ -95,40 +95,61 @@ tar -xf /tmp/source -C /work
 tar -xf /tmp/home -C "$HOME"
 rm /tmp/source /tmp/home`
 
-func (c *Cluster) run(ctx context.Context, plan Plan, source []byte) (passed bool, said string, err error) {
+// place waits for a free slot and makes a directory with the source in it. The caller calls end.
+func (c *Cluster) place(ctx context.Context, source []byte) (dir string, end func() error, err error) {
 	select {
 	case c.Slots <- struct{}{}:
-		defer func() { <-c.Slots }()
 	case <-ctx.Done():
-		return false, "", ctx.Err()
+		return "", nil, ctx.Err()
 	}
-	dir, err := os.MkdirTemp(c.Dir, "check-")
+	dir, err = os.MkdirTemp(c.Dir, "check-")
+	if err == nil {
+		err = os.WriteFile(filepath.Join(dir, "source"), source, 0o600)
+	}
+	end = func() error {
+		<-c.Slots
+		return os.RemoveAll(dir)
+	}
 	if err != nil {
-		return false, "", err
+		return "", nil, errors.Join(err, end())
 	}
-	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
-	if err := os.WriteFile(filepath.Join(dir, "source"), source, 0o600); err != nil {
-		return false, "", err
-	}
-	home := filepath.Join(dir, "home")
-	forFetch, forCheck := c.share(filepath.Join(dir, "source"), false), c.share(filepath.Join(dir, "source"), false)
-	up, down := c.share(home, true), c.share(home, false)
-	defer c.forget(forFetch, forCheck, up, down)
+	return dir, end, nil
+}
 
-	ready, stop := context.WithTimeout(ctx, prepare)
+// fetch downloads what the checks need into the file home.
+func (c *Cluster) fetch(ctx context.Context, plan Plan, source, home string) error {
+	from, up := c.share(source, false), c.share(home, true)
+	defer c.forget(from, up)
+	ctx, stop := context.WithTimeout(ctx, prepare)
 	defer stop()
-	fetch := c.container(plan, "fetch", fetchScript, map[string]string{
-		"KTURBINE_SOURCE": forFetch, "KTURBINE_HOME": up, "KTURBINE_FETCH": plan.Fetch,
-	})
-	end, err := c.pod(ready, "fetch", prepare, nil, fetch, 0)
+	fetch := c.container(plan, "fetch", fetchScript, map[string]string{"KTURBINE_SOURCE": from, "KTURBINE_HOME": up, "KTURBINE_FETCH": plan.Fetch})
+	end, err := c.pod(ctx, "fetch", prepare, nil, fetch, 0)
 	if err != nil {
-		return false, "", fmt.Errorf("fetch: %w", err)
+		return fmt.Errorf("fetch: %w", err)
 	}
 	if end.code != 0 || end.reason != "Completed" {
-		return false, "", fmt.Errorf("fetch: ended with %d %s: %s", end.code, end.reason, end.said)
+		return fmt.Errorf("fetch: ended with %d %s: %s", end.code, end.reason, end.said)
 	}
-	unpack := c.container(plan, "unpack", unpackScript, map[string]string{"KTURBINE_SOURCE": forCheck, "KTURBINE_HOME": down, "KTURBINE_PUBLIC": public, "KTURBINE_NAME": name})
-	end, err = c.pod(ctx, "check", prepare+plan.Limit, unpack, c.container(plan, "check", plan.Check, nil), plan.Limit)
+	return nil
+}
+
+func (c *Cluster) run(ctx context.Context, plan Plan, files []byte, home string) (passed bool, said string, err error) {
+	dir, done, err := c.place(ctx, files)
+	if err != nil {
+		return false, "", err
+	}
+	defer func() { err = errors.Join(err, done()) }()
+	source := filepath.Join(dir, "source")
+	if home == "" {
+		home = filepath.Join(dir, "home")
+		if err := c.fetch(ctx, plan, source, home); err != nil {
+			return false, "", err
+		}
+	}
+	from, down := c.share(source, false), c.share(home, false)
+	defer c.forget(from, down)
+	unpack := c.container(plan, "unpack", unpackScript, map[string]string{"KTURBINE_SOURCE": from, "KTURBINE_HOME": down, "KTURBINE_PUBLIC": public, "KTURBINE_NAME": name})
+	end, err := c.pod(ctx, "check", prepare+plan.Limit, unpack, c.container(plan, "check", plan.Check, nil), plan.Limit)
 	switch {
 	case err != nil:
 		return false, "", fmt.Errorf("check: %w", err)
@@ -136,7 +157,7 @@ func (c *Cluster) run(ctx context.Context, plan Plan, source []byte) (passed boo
 		return false, fmt.Sprintf("the checks did not end within %s\n%s", plan.Limit, end.said), nil
 	case end.code == 0 && end.reason == "Completed":
 		return true, "", nil
-	case end.code > 0 && end.reason == "Error" && !unjudged[end.code]:
+	case end.code > 0 && end.reason == "Error" && !unjudged[end.code] && !machine.MatchString(end.said):
 		return false, end.said, nil
 	}
 	return false, "", fmt.Errorf("the checks did not run to their end: %d %s: %s", end.code, end.reason, end.said)

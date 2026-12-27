@@ -18,6 +18,33 @@ type Task struct {
 	Prompt string `json:"prompt"`
 	// Claim is the proof that this engine holds the task. The engine sets it.
 	Claim string `json:"-"`
+	// Repeat is set when this is no open work, but a merged change that is tried again.
+	Repeat *Repeat `json:"-"`
+}
+
+// Repeat is a merged change that is tried again from the commit before it. Its own tests
+// are held back and judge the new try. It changes nothing outside the engine.
+type Repeat struct {
+	// Base is the commit before the change.
+	Base string   `json:"base"`
+	Held HeldBack `json:"held"`
+	// Dir is the folder of the Go module. The paths in Check start there, those in Held at the top.
+	Dir string `json:"dir,omitempty"`
+	// Check lists the packages to test, such as ./pkg or ./pkg/...
+	Check []string `json:"check"`
+	// Skip names the tests that can't pass in the check image, even with the merged change.
+	Skip []string `json:"skip,omitempty"`
+
+	// Digest changes with the task's text, so runs of another text never count for it.
+	Digest string `json:"-"`
+	// Modules is a tar file with the Go modules the check needs.
+	Modules string `json:"-"`
+}
+
+// HeldBack are the tests of the merged change.
+type HeldBack struct {
+	Commit string   `json:"commit"`
+	Files  []string `json:"files"`
 }
 
 // Step is one lane in a workflow. Only this Model may answer, and only at this
@@ -70,6 +97,10 @@ const (
 // may start it. Whoever sees the agent end gives the task back.
 var ErrStillRunning = errors.New("an agent may still be running")
 
+// ErrOffLimits means that an agent used a tool that is off while it repeated a merged change.
+// Its answer can't be used, and the session is over.
+var ErrOffLimits = errors.New("the agent used a tool that is off")
+
 // ErrStuck means that an agent began, ran out of time without an answer, and is over
 // now. That is a failure of the work, like an answer the checks refuse.
 var ErrStuck = errors.New("the agent began, but did not finish in time")
@@ -86,6 +117,8 @@ type Attempt struct {
 	Tokens  *Tokens      `json:"tokens,omitempty"` // nothing if the harness did not say
 	Seconds float64      `json:"seconds"`
 	Detail  string       `json:"detail,omitempty"`
+	// Stopped means that our own limit, the stop switch or the end of the program held it.
+	Stopped bool `json:"stopped,omitempty"`
 }
 
 // Record is the evidence a later routing proposal is made from.
@@ -102,6 +135,8 @@ type Record struct {
 	Attempts []Attempt    `json:"attempts"`
 	// Pull is the draft of accepted work, as owner/repository#number.
 	Pull string `json:"pull,omitempty"`
+	// Repeat is the digest of a repeated task, and empty for real work. The two are never added up.
+	Repeat string `json:"repeat,omitempty"`
 }
 
 // Runner lets a lane's agent work on the task in its own fresh workspace and
@@ -220,6 +255,9 @@ func (e *Engine) work(ctx context.Context, task Task, flow Workflow) (Record, er
 	// The budget knows the task by its ID, so its limit covers every attempt and
 	// every later try.
 	run := task.ID
+	if task.Repeat != nil {
+		record.Repeat = task.Repeat.Digest
+	}
 	evidence, published := "", ""
 	var running, unsettled error
 	start := record
@@ -261,14 +299,15 @@ func (e *Engine) attempt(ctx context.Context, run string, step Step, task Task, 
 	defer func() {
 		a.Cost = e.Ledger.Totals(run).Run - before
 		a.Seconds = e.Now().Sub(started).Seconds()
+		a.Stopped = a.Outcome == Held && (a.Stopped || context.Cause(ctx) != nil || errors.Is(err, budget.ErrDenied))
 	}()
 	if err := errors.Join(context.Cause(ctx), e.Ledger.Check()); err != nil {
-		a.Detail = err.Error()
+		a.Detail, a.Stopped = err.Error(), true
 		return a, nil
 	}
 	workspace, used, err := e.Runner.Run(ctx, run, step, task, *evidence)
 	a.Tokens = used
-	if errors.Is(err, ErrStuck) && !errors.Is(err, ErrStillRunning) && context.Cause(ctx) == nil {
+	if (errors.Is(err, ErrStuck) || errors.Is(err, ErrOffLimits)) && !errors.Is(err, ErrStillRunning) && context.Cause(ctx) == nil {
 		a.Outcome, a.Detail, *evidence = Rejected, err.Error(), ErrStuck.Error()
 		return a, nil
 	}
@@ -294,7 +333,7 @@ func (e *Engine) attempt(ctx context.Context, run string, step Step, task Task, 
 			break
 		}
 		if err := errors.Join(context.Cause(ctx), e.Ledger.Check()); err != nil { // the checks and renewing take minutes
-			a.Detail = fmt.Sprintf("passed, but not published: %v", err)
+			a.Detail, a.Stopped = fmt.Sprintf("passed, but not published: %v", err), true
 			break
 		}
 		keep = true
