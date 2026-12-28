@@ -69,13 +69,13 @@ func best(proven []cascade.Workflow, accepted float64, difficulty cascade.Diffic
 		// An option with fewer than nine of ten done has no such time, so it is out.
 		good = slices.DeleteFunc(good, func(a able) bool { return a.NineOfTen == 0 })
 		by = func(a, b able) int { return cmp.Or(cmp.Compare(a.NineOfTen, b.NineOfTen), share(a, b)) }
+	case len(good) > 1 && slices.ContainsFunc(good, unpriced):
+		at := slices.IndexFunc(good, unpriced)
+		return cascade.Workflow{}, false, false, fmt.Errorf("the task waits: listPrices has no %q, so the options can't be compared", good[at].NoPrice)
 	case slices.ContainsFunc(good, rich):
 		// What a plan has left at its reset is lost, so time is what is scarce, and not tokens.
 		good, spared = slices.DeleteFunc(good, func(a able) bool { return !rich(a) }), true
 		by = func(a, b able) int { return cmp.Or(cmp.Compare(b.PerHour(), a.PerHour()), share(a, b)) }
-	case len(good) > 1 && slices.ContainsFunc(good, unpriced):
-		at := slices.IndexFunc(good, unpriced)
-		return cascade.Workflow{}, false, false, fmt.Errorf("the task waits: listPrices has no %q, so the options can't be compared", good[at].NoPrice)
 	case slices.ContainsFunc(good, func(a able) bool {
 		return a.NoTokens != "" || (a.Paid > 0) != money || a.Paid > 0 && a.Runs > 0
 	}):

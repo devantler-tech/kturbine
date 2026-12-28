@@ -62,6 +62,7 @@ func TestTheSituationDecides(t *testing.T) {
 		"nobody measured the time":                    {map[string]deeds{"today": {27, 1000, 0}, "cheap": {25, 100, 0}, "quick": {27, 2000, 0}, "best": {30, 5000, 0}}, "small", cascade.Task{Difficulty: "small"}, 0, "m", map[string]float64{"plan": 20, "other": 20}, "cheap"},
 		"no plan has any left":                        {usual, "small", cascade.Task{Difficulty: "small"}, 0, "m", map[string]float64{"plan": 51, "other": 90}, "cheap"},
 		"some left, but urgent":                       {usual, "small", cascade.Task{Difficulty: "small", Urgent: true}, 0, "m", map[string]float64{"plan": 20, "other": 20}, "quick"},
+		"some left, but without a price":              {usual, "small", cascade.Task{Difficulty: "small"}, 0, "nothing", map[string]float64{"plan": 20, "other": 20}, ""},
 		"some left, but without evidence":             {usual, "large", cascade.Task{Difficulty: "small"}, 0, "m", map[string]float64{"plan": 20, "other": 20}, "today"},
 	} {
 		t.Run(name, func(t *testing.T) {
