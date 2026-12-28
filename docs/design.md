@@ -38,19 +38,69 @@ subscription lanes, which must use the providers' own tools, and it does not kno
    end as if it had finished.
 7. It records task type, workflow, models with their levels, tokens, cost, time and outcome.
 
-**The measure.** Among the workflows that reach the acceptance rate required for a task type, the best is the one with the lowest
-full cost per accepted result. Failed attempts, retries, reviews and later repairs count as cost. A result is accepted
-when its change is merged and not reverted or repaired within 7 days. The same is looked at again after 30 days. A repair is found by its
-title and by naming the draft or its issue, never by a model's opinion. Without a required
-rate, "always use the cheapest model" would win while leaving work undone.
-
-On a subscription every run looks equally dear, whatever model and level it used. So the tokens of each attempt are recorded and weighed with the
-provider's public prices. That is a measure and not money, so it is never added to what a paid lane spent, and the two are not compared.
 The report suggests a change. A person or an agent makes it, in a reviewed pull request.
+
+## What value means
+
+**Value is good work, delivered again and again, in the time it is needed, for the least full cost.** It is measured on our own
+results. A provider's claims and public rankings only help to choose what to test.
+
+| Question              | Measure                                                                                                   |
+|-----------------------|-----------------------------------------------------------------------------------------------------------|
+| 1. Is it good?        | A result is **accepted** when its change is merged and not reverted or repaired within 7 days             |
+| 2. Is it consistent?  | At least 24 of the last 30 finished results were accepted. The latest ones count, not the best ones       |
+| 3. Is it in time?     | The time in which 9 of 10 tasks had a usable draft, counted from the start and with failed tries included |
+| 4. What does it cost? | The full cost per accepted result: failed attempts, retries, reviews and later repairs count              |
+
+The first two are a minimum. An option below it is out, however fast or cheap it is. Without that, "always use the cheapest model"
+would win while leaving work undone.
+
+- An accepted result is looked at again after 30 days. A repair is found by its title and by naming the draft or its issue, never
+  by a model's opinion.
+- Waiting for a review or for a free check is part of the task's time, but no model changes it. So it is recorded apart from the
+  time to a usable draft, and options are not compared by it.
+- On a subscription every run looks equally dear, whatever model and level it used. So the tokens of each attempt are recorded and
+  weighed with the provider's public prices. That is a measure and not money, so it is never added to what a paid lane spent, and the
+  two are not compared.
+- A quick, cheap and correct change that nobody needed has no value. Which work matters is decided before the engine starts, by its
+  effect on the business.
+
+### Which option does a task get?
+
+An **option** is a model with a reasoning level. Only options proven for this kind of task and this difficulty can be picked.
+The situation then decides:
+
+| Situation                                                         | The option with                          |
+|-------------------------------------------------------------------|------------------------------------------|
+| **Urgent:** the task's Priority is Urgent                         | the shortest time to a usable draft      |
+| **Allowance left over:** the plan is behind its pace for the week | the highest share of accepted results    |
+| **Normal:** everything else                                       | the lowest full cost per accepted result |
+
+If several situations fit, the upper one counts. An urgent task never waits for a cheaper option, and still never gets one that isn't
+proven. What a plan has left at its reset is lost, so saving it gains nothing.
+
+**Difficulty** is read before the start, from facts a machine can check. If a fact is missing or two levels fit, the harder one counts.
+
+| Difficulty    | The task                                                                                                             |
+|---------------|----------------------------------------------------------------------------------------------------------------------|
+| **Small**     | names its cause, stays in one repository and within the size limit of its kind, and has a test that shows it is done |
+| **Large**     | is outside one of these limits: the cause is unknown, or several parts have to change together                       |
+| **Sensitive** | touches customer data, sign-in, access, money or stored production data, whatever its size                           |
+
+- **A failed try moves up.** The next one goes to an option proven for the next harder level.
+- **A sensitive task** gets the option with the most accepted results, in every situation. Price and speed don't count.
+- **No evidence, no change.** Until a kind of task and a difficulty have 30 results of their own, today's choice stays. Results of
+  small tasks say nothing about large ones.
+
+The proven options are in the reviewed settings. The engine picks among them for each task, and never adds one by itself. Each record
+names the difficulty, the situation and the option, so the next look at the results can show whether the choice was right.
+
+**Not built yet:** today the settings name one workflow for each kind of task, and the engine reads neither difficulty nor
+situation. The steps are in [#36](https://github.com/devantler-tech/kturbine/issues/36).
 
 ## Comparing options
 
-An **option** is a model with a reasoning level. Options are compared per kind of task, in two stages. The rule below was
+Options are compared per kind of task, in two stages. The rule below was
 written before the first result. Changing it later needs new tasks.
 
 **Stage 1, repeated tasks.** Small changes that are already merged are tried again from the commit before, with their own tests
@@ -68,7 +118,7 @@ there, because the image lacks a tool, are named in the task beforehand.
 - These runs take no claim, open no draft, and are never added up with real work.
 
 **Stage 2, real work.** An option that passed takes turns with today's choice on new tasks, as they really arrive. The engine
-picks the option before anyone reads the task. Here a result is accepted as defined under "The measure".
+picks the option before anyone reads the task. Here a result is accepted as defined under "What value means".
 
 **The rule.** An option is better than today's choice for a kind of task when all of these hold after 30 finished tasks:
 
@@ -80,6 +130,9 @@ picks the option before anyone reads the task. Here a result is accepted as defi
 | Is it cheaper?     | The cost of an accepted result, failed tries included, is at least 20 % lower |
 |                    | Stage 1: it was also cheaper in more than half of the tasks                   |
 
+- An option that passes the first two questions in both stages is **proven** for that kind of task and difficulty. The third one decides
+  whether it becomes the normal choice. It becomes the choice for urgent tasks if 9 of 10 tasks had their usable draft at least 20 %
+  sooner than with the option used for them until then.
 - Among several that pass, the cheapest wins. If two are within 20 % of each other, the one with more accepted results wins.
 - An option stops at its 7th failure, because it can no longer reach 24. Nothing is declared better early.
 - If both reach 29 or 30, the report says "no difference seen", not "as good".
