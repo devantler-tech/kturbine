@@ -10,6 +10,24 @@
   that would cross a limit.
 - The checks of the repository decide if work is good, never a model's opinion.
 
+## Direction
+
+KTurbine becomes the harness that gets the most proven work out of every coding agent. It has two parts:
+
+| Part                                 | What it does                                                                                               | Today                                                |
+|--------------------------------------|------------------------------------------------------------------------------------------------------------|------------------------------------------------------|
+| **Inside each run:** the harness     | Paces a subscription, saves notes while the agent works, and gives each task its model and reasoning level | In `devantler-tech/platform`. It does not choose yet |
+| **Outside the runs:** the scoreboard | Keeps what was accepted, how fast and at what cost, and compares options                                   | Here, tested with scripted answers                   |
+
+- **Why inside:** agents that choose their own tasks gain nothing from an engine beside them.
+- **Why not everything inside:** one run cannot see the others, and an agent must not judge its own work.
+- **Not tied to kagent:** what only kagent needs stays in a small part of its own. KTurbine does not replace kagent.
+- **What may go:** the part that takes tasks and opens drafts by itself. The first comparison shows if trying a cheaper model first
+  is worth keeping it for ([#48](https://github.com/devantler-tech/kturbine/issues/48)).
+
+One question is open: a run works on several tasks, so how does each get its own model and level?
+[#45](https://github.com/devantler-tech/kturbine/issues/45) finds out. The rest of this page describes what is built.
+
 ## Fixed points
 
 1. The engine only decides which models do a task and how. It does not decide which work matters.
