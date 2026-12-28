@@ -17,9 +17,16 @@ type marketModelID struct {
 	Model    string `json:"model"`
 }
 
+// marketLongPrice is what every token of a request costs once the request is larger than AboveTokens.
+type marketLongPrice struct {
+	AboveTokens int                 `json:"aboveTokens"`
+	Prices      map[string]*float64 `json:"prices"`
+}
+
 type marketModel struct {
 	marketModelID
 	Prices          map[string]*float64 `json:"prices,omitempty"`
+	LongPrices      []marketLongPrice   `json:"longPrices,omitempty"`
 	ReasoningLevels []string            `json:"reasoningLevels,omitempty"`
 	ReleasedOn      string              `json:"releasedOn,omitempty"`
 	RetireOn        string              `json:"retireOn,omitempty"`
@@ -88,14 +95,16 @@ func checkMarketModel(model marketModel) error {
 	if model.ContextTokens != nil && *model.ContextTokens <= 0 {
 		return errors.New("contextTokens must be positive when supplied")
 	}
-	for kind, price := range model.Prices {
-		switch kind {
-		case "input", "cached", "written", "output":
-			if price != nil && *price >= 0 {
-				continue
-			}
+	if err := checkMarketPrices(model.Prices); err != nil {
+		return err
+	}
+	for _, long := range model.LongPrices {
+		if long.AboveTokens <= 0 {
+			return errors.New("longPrices need a positive aboveTokens")
 		}
-		return fmt.Errorf("invalid public price for %q", kind)
+		if err := checkMarketPrices(long.Prices); err != nil {
+			return err
+		}
 	}
 	for _, level := range model.ReasoningLevels {
 		if !marketName(level) {
@@ -113,6 +122,23 @@ func checkMarketModel(model marketModel) error {
 	return nil
 }
 
+func checkMarketPrices(prices map[string]*float64) error {
+	for kind, price := range prices {
+		switch kind {
+		case "input", "cached", "written", "output":
+			if price != nil && *price >= 0 {
+				continue
+			}
+		}
+		return fmt.Errorf("invalid public price for %q", kind)
+	}
+	return nil
+}
+
+func equalMarketPrices(before, after map[string]*float64) bool {
+	return maps.EqualFunc(before, after, func(before, after *float64) bool { return *before == *after })
+}
+
 func compareMarketCatalogs(before, after map[marketModelID]marketModel) []marketChange {
 	changes := []marketChange{}
 	for id, current := range after {
@@ -122,9 +148,10 @@ func compareMarketCatalogs(before, after map[marketModelID]marketModel) []market
 			continue
 		}
 		var changed []string
-		if !maps.EqualFunc(previous.Prices, current.Prices, func(before, after *float64) bool {
-			return *before == *after
-		}) {
+		if !equalMarketPrices(previous.Prices, current.Prices) ||
+			!slices.EqualFunc(previous.LongPrices, current.LongPrices, func(before, after marketLongPrice) bool {
+				return before.AboveTokens == after.AboveTokens && equalMarketPrices(before.Prices, after.Prices)
+			}) {
 			changed = append(changed, "prices")
 		}
 		if !slices.Equal(previous.ReasoningLevels, current.ReasoningLevels) {

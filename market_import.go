@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"slices"
 )
@@ -12,6 +13,25 @@ import (
 type modelsDevProvider struct {
 	ID     string                    `json:"id"`
 	Models map[string]modelsDevModel `json:"models"`
+}
+
+type modelsDevPrices struct {
+	Input      *float64 `json:"input"`
+	Output     *float64 `json:"output"`
+	CacheRead  *float64 `json:"cache_read"`
+	CacheWrite *float64 `json:"cache_write"`
+}
+
+// over returns these prices, and the given ones for what they leave out.
+func (p modelsDevPrices) over(base map[string]*float64) map[string]*float64 {
+	prices := make(map[string]*float64, 4)
+	maps.Copy(prices, base)
+	for kind, price := range map[string]*float64{"input": p.Input, "output": p.Output, "cached": p.CacheRead, "written": p.CacheWrite} {
+		if price != nil {
+			prices[kind] = price
+		}
+	}
+	return prices
 }
 
 type modelsDevModel struct {
@@ -23,10 +43,14 @@ type modelsDevModel struct {
 		Context *int `json:"context"`
 	} `json:"limit"`
 	Cost *struct {
-		Input      *float64 `json:"input"`
-		Output     *float64 `json:"output"`
-		CacheRead  *float64 `json:"cache_read"`
-		CacheWrite *float64 `json:"cache_write"`
+		modelsDevPrices
+		Tiers []struct {
+			modelsDevPrices
+			Tier struct {
+				Type string `json:"type"`
+				Size int    `json:"size"`
+			} `json:"tier"`
+		} `json:"tiers"`
 	} `json:"cost"`
 	ReasoningOptions []struct {
 		Type   string    `json:"type"`
@@ -102,12 +126,11 @@ func (source modelsDevModel) marketModel(id marketModelID) (marketModel, error) 
 		if source.Cost.Input == nil || source.Cost.Output == nil {
 			return model, errors.New("a published cost needs both input and output prices")
 		}
-		model.Prices = map[string]*float64{"input": source.Cost.Input, "output": source.Cost.Output}
-		if source.Cost.CacheRead != nil {
-			model.Prices["cached"] = source.Cost.CacheRead
-		}
-		if source.Cost.CacheWrite != nil {
-			model.Prices["written"] = source.Cost.CacheWrite
+		model.Prices = source.Cost.over(nil)
+		for _, tier := range source.Cost.Tiers {
+			if tier.Tier.Type == "context" {
+				model.LongPrices = append(model.LongPrices, marketLongPrice{tier.Tier.Size, tier.over(model.Prices)})
+			}
 		}
 	}
 	for _, option := range source.ReasoningOptions {

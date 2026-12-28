@@ -66,7 +66,7 @@ kturbine market-update rules.json last.json        # reads models.dev, then does
 
 The market report reads two JSON arrays of model entries. Each entry has a `provider` and `model`.
 Optional fields include `prices` (public US dollars per million tokens, keyed by `input`, `cached`, `written`
-or `output`), `reasoningLevels` (an array of names), `releasedOn` (a day or a month), and `retireOn` (a date such as `2027-01-31`).
+or `output`), `longPrices` (the prices of a request larger than `aboveTokens`), `reasoningLevels` (an array of names), `releasedOn` (a day or a month), and `retireOn` (a date such as `2027-01-31`).
 The importers also record advertised `toolCalling`, `reasoning`, and `contextTokens` when the source provides them.
 An omitted field stays unknown. An explicit false capability or zero price keeps its published meaning.
 The report lists new entries, observed field changes and entries missing from the newer file. A missing
@@ -103,6 +103,7 @@ It reads no network and starts nothing. The rules are a reviewed file:
 
 - A candidate can use tools, can reason, has room for `contextTokens`, and has a public price and no end date. What the catalog
   leaves out counts as a no.
+- Some models cost more for every token of a long request. That price counts when it starts below `contextTokens`.
 - `tokens` is what a typical task uses. At public prices the candidate has to be cheaper than a model in use by the share in
   `saving`, or be newer than one from the same provider and not dearer.
 - A model needs a price for every kind of token in `tokens`. Some providers bill `cached` or `written` tokens as input and list no
