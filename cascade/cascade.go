@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/devantler-tech/kturbine/budget"
@@ -75,9 +74,6 @@ type Choice struct {
 	// Only a comparison needs it.
 	Accepted float64    `json:"accepted,omitempty"`
 	Options  []Workflow `json:"options"`
-	// Proven names, by difficulty, the options that have shown they are good enough. The first is
-	// today's choice. A task gets one of them by its situation, and the others take no turns then.
-	Proven map[Difficulty][]Workflow `json:"proven,omitempty"`
 }
 
 // Tokens is what an attempt used, as the harness counted it. Input leaves out what was
@@ -99,11 +95,8 @@ const (
 	Sensitive Difficulty = "sensitive"
 )
 
-// Difficulties are all of them, from easy to hard.
-var Difficulties = []Difficulty{Small, Large, Sensitive}
-
 // Known says whether the design has this difficulty.
-func (d Difficulty) Known() bool { return slices.Contains(Difficulties, d) }
+func (d Difficulty) Known() bool { return d == Small || d == Large || d == Sensitive }
 
 // Outcome says how a task or attempt ended.
 type Outcome string

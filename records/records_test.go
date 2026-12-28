@@ -96,7 +96,7 @@ func TestResultsSurviveARestart(t *testing.T) {
 	}
 	want := []Result{{Type: "fix", Name: "single", Finished: 4, Accepted: 1, Paid: 20, Waiting: 1, Held: 1}}
 	for _, cut := range []string{"", `{"run":{"ty`} { // the second time, a crash cut the last line off
-		if got := b.Results(nil, 0); !reflect.DeepEqual(got, want) || !reflect.DeepEqual(b.Waiting(), []Draft{{Pull: "o/r#1", Task: "o/r#1accepted", Kept: true}, {Pull: "o/r#4", Task: "o/r#4accepted"}}) {
+		if got := b.Results(nil); !reflect.DeepEqual(got, want) || !reflect.DeepEqual(b.Waiting(), []Draft{{Pull: "o/r#1", Task: "o/r#1accepted", Kept: true}, {Pull: "o/r#4", Task: "o/r#4accepted"}}) {
 			t.Fatalf("got %+v, waiting %v", got, b.Waiting())
 		}
 		if err := b.Close(); err != nil {
@@ -117,7 +117,7 @@ func TestResultsSurviveARestart(t *testing.T) {
 	if err := b.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if b, err = Open(path); err != nil || b.Results(nil, 0)[0].Held != 2 {
+	if b, err = Open(path); err != nil || b.Results(nil)[0].Held != 2 {
 		t.Fatalf("%v", err)
 	}
 	if err := b.Close(); err != nil {
@@ -165,12 +165,12 @@ func TestTheLaterLookReplacesTheFirst(t *testing.T) {
 	if n != 1 {
 		t.Fatalf("%d verdicts were taken", n)
 	}
-	if b.Results(nil, 0)[0].Accepted == 1 {
+	if b.Results(nil)[0].Accepted == 1 {
 		if err := b.Judge(Verdict{Time: time.Unix(2, 0), Pull: "p", Fate: Repaired}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if r := b.Results(nil, 0)[0]; r.Accepted != 0 || r.Finished != 1 || r.Lost != 1 {
+	if r := b.Results(nil)[0]; r.Accepted != 0 || r.Finished != 1 || r.Lost != 1 {
 		t.Fatalf("%+v", r)
 	}
 	if open := b.Unfinished(); len(open) != 1 || open[0].Task != "a" {
