@@ -1,9 +1,14 @@
 # KTurbine
 
-KTurbine runs a coding task on [kagent](https://kagent.dev), to find and use the model and reasoning level that give an accepted
-result for the least money.
-A cheaper model works first. A stronger one works once, only if the repository's own checks fail. Paid model calls
-stop before they cross a budget.
+KTurbine is to get the most proven work out of every coding agent on [kagent](https://kagent.dev): each task gets the provider, the
+model, the reasoning level and the way of paying that are proven for it. Proven means that the results were accepted.
+
+**Where it is going:** a choice before each task, a harness inside each agent's run, and a scoreboard outside the runs.
+[The direction](docs/design.md#direction) says why, and [the plan](https://github.com/devantler-tech/kturbine/issues/14) has the steps.
+
+**What it does today:** it is a program beside the agents. It gives a task to a kagent agent, runs the repository's own checks on the
+answer, and records which model and level gave an accepted result, and at what cost. A cheaper model can work first, and a stronger
+one once if the checks fail. Paid model calls stop before they cross a budget.
 
 It is early: the parts are tested, but it has not opened a real pull request yet. It is written for one organisation's
 repositories, scripts and agents, and other set-ups need changes in the code.
