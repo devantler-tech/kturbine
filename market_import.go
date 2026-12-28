@@ -29,8 +29,8 @@ type modelsDevModel struct {
 }
 
 func importMarketCatalog(args []string, out io.Writer) error {
-	if len(args) != 2 || args[0] != "models.dev" {
-		return errors.New("usage: kturbine market-import models.dev snapshot.json")
+	if len(args) != 2 || (args[0] != "models.dev" && args[0] != "openrouter") {
+		return errors.New("usage: kturbine market-import {models.dev|openrouter} snapshot.json")
 	}
 	file, err := os.Open(args[1])
 	if err != nil {
@@ -38,30 +38,43 @@ func importMarketCatalog(args []string, out io.Writer) error {
 	}
 	defer func() { _ = file.Close() }()
 
-	var providers map[string]modelsDevProvider
-	if err := json.UnmarshalRead(file, &providers); err != nil {
-		return fmt.Errorf("models.dev snapshot: %w", err)
-	}
 	var catalog []marketModel
-	for providerID, provider := range providers {
-		if !marketName(providerID) || provider.ID != providerID || provider.Models == nil {
-			return fmt.Errorf("invalid provider entry %q", providerID)
-		}
-		for modelID, source := range provider.Models {
-			model, err := source.marketModel(marketModelID{Provider: providerID, Model: modelID})
-			if err != nil {
-				return fmt.Errorf("model %q from provider %q: %w", modelID, providerID, err)
-			}
-			catalog = append(catalog, model)
-		}
+	if args[0] == "models.dev" {
+		catalog, err = importModelsDev(file)
+	} else {
+		catalog, err = importOpenRouter(file)
+	}
+	if err != nil {
+		return fmt.Errorf("%s snapshot: %w", args[0], err)
 	}
 	if len(catalog) == 0 {
-		return errors.New("models.dev catalog has no models")
+		return fmt.Errorf("%s catalog has no models", args[0])
 	}
 	slices.SortFunc(catalog, func(a, b marketModel) int {
 		return compareMarketModelIDs(a.marketModelID, b.marketModelID)
 	})
 	return json.MarshalWrite(out, catalog, json.Deterministic(true))
+}
+
+func importModelsDev(file io.Reader) ([]marketModel, error) {
+	var providers map[string]modelsDevProvider
+	if err := json.UnmarshalRead(file, &providers); err != nil {
+		return nil, err
+	}
+	var catalog []marketModel
+	for providerID, provider := range providers {
+		if !marketName(providerID) || provider.ID != providerID || provider.Models == nil {
+			return nil, fmt.Errorf("invalid provider entry %q", providerID)
+		}
+		for modelID, source := range provider.Models {
+			model, err := source.marketModel(marketModelID{Provider: providerID, Model: modelID})
+			if err != nil {
+				return nil, fmt.Errorf("model %q from provider %q: %w", modelID, providerID, err)
+			}
+			catalog = append(catalog, model)
+		}
+	}
+	return catalog, nil
 }
 
 func (source modelsDevModel) marketModel(id marketModelID) (marketModel, error) {
