@@ -55,8 +55,7 @@ kturbine -config <settings> -report -repeat <list>   # prints what those tries s
 Without `-draft` it still starts the agent, uses up a run and takes the claim on GitHub for that time. The run counts as
 held. The `config` type in `main.go` describes the settings. A task is `{"id": "owner/repository#7", "type": "fix", "difficulty": "small", "prompt": "..."}`.
 `difficulty` is `small`, `large` or `sensitive`, as [the design](docs/design.md) defines them. Without it the task counts as `sensitive`. An
-urgent task also has `"urgent": true`. Both are recorded, and they decide which
-option the task gets. See below.
+urgent task also has `"urgent": true`. Both are recorded, and they don't change the choice yet.
 The agent is told the repository and the issue's number, but not the issue's text.
 While something of the last start is not over, it tries again every minute and starts nothing new. If you stop it, start
 it again within two hours, or the claim lapses.
@@ -97,20 +96,6 @@ due gets no verdict. If GitHub can't be read, nothing is recorded for that draft
 A draft counts as repaired if its issue was opened again, or if a merged pull request in the same repository names the draft or
 its issue and its title starts with `fix` or `revert`. A repair that names neither is not seen. While the engine works, the
 records are locked and the command fails.
-
-## Which option a task gets
-
-Usually the `options` of a type take turns, so that they can be compared. Once some have shown that they are good enough for a difficulty,
-the settings can name them as `proven`, with today's choice first:
-
-```json
-"workflows": {"fix": {"accepted": 0.8, "options": [...], "proven": {"small": [...], "sensitive": [...]}}}
-```
-
-A task of that difficulty then gets one of them, by its latest 30 results: a normal task the cheapest, an urgent one the one that is
-soonest done with nine of ten tasks, and a sensitive one the one with the most accepted results. An option with fewer than 30 results
-can't win against today's choice, and one that falls below `accepted` is out. If all are out, the `options` take turns again.
-Each failed try moves the task one difficulty up, if something is proven there.
 
 ## What a result costs
 
