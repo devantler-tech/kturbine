@@ -22,6 +22,8 @@ type Task struct {
 	Difficulty Difficulty `json:"difficulty,omitempty"`
 	// Urgent is set when the Priority of the task is Urgent.
 	Urgent bool `json:"urgent,omitempty"`
+	// Spare is set when the option was picked because its plan would have some of its week left over.
+	Spare bool `json:"-"`
 	// Claim is the proof that this engine holds the task. The engine sets it.
 	Claim string `json:"-"`
 	// Repeat is set when this is no open work, but a merged change that is tried again.
@@ -87,6 +89,21 @@ type Tokens struct {
 	Cached  int64 `json:"cached"`
 	Written int64 `json:"written"`
 	Output  int64 `json:"output"`
+	// Week is nothing if the harness did not say it, or if the lane has no plan.
+	Week *Week `json:"week,omitempty"`
+}
+
+// Week is how much of its plan's week was used when an attempt ended. All work on the plan counts.
+type Week struct {
+	Used   float64   `json:"usedPercent"`
+	Resets time.Time `json:"resets"`
+}
+
+// Behind says whether less was used at a time than an even pace would have used by then.
+func (w Week) Behind(at time.Time) bool {
+	const week = 7 * 24 * time.Hour
+	left := w.Resets.Sub(at)
+	return left > 0 && left <= week && w.Used < 100*float64(week-left)/float64(week)
 }
 
 // Difficulty says how hard a task is, as the design defines it.
@@ -152,12 +169,14 @@ type Record struct {
 	Task string    `json:"task"`
 	Type string    `json:"type"`
 	// Difficulty and Urgent are what was known before the start. A choice can only be judged by them.
-	Difficulty Difficulty   `json:"difficulty,omitempty"`
-	Urgent     bool         `json:"urgent,omitempty"`
-	Workflow   string       `json:"workflow"`
-	Steps      []Step       `json:"steps"` // the whole workflow, also what was not needed
-	Outcome    Outcome      `json:"outcome"`
-	Cost       budget.Micro `json:"costMicroUSD"`
+	Difficulty Difficulty `json:"difficulty,omitempty"`
+	Urgent     bool       `json:"urgent,omitempty"`
+	// Spare means that the option was picked because its plan would have some of its week left over.
+	Spare    bool         `json:"spare,omitempty"`
+	Workflow string       `json:"workflow"`
+	Steps    []Step       `json:"steps"` // the whole workflow, also what was not needed
+	Outcome  Outcome      `json:"outcome"`
+	Cost     budget.Micro `json:"costMicroUSD"`
 	// Before is what the task had cost before this run.
 	Before   budget.Micro `json:"beforeMicroUSD,omitempty"`
 	Attempts []Attempt    `json:"attempts"`
@@ -279,7 +298,7 @@ func (e *Engine) Run(ctx context.Context, task Task, flow Workflow) (Record, err
 
 func (e *Engine) work(ctx context.Context, task Task, flow Workflow) (Record, error) {
 	started := e.Now()
-	record := Record{Time: started.UTC(), Task: task.ID, Type: task.Type, Difficulty: task.Difficulty, Urgent: task.Urgent, Workflow: flow.Name, Steps: flow.Steps, Outcome: Held, Before: e.Ledger.Totals(task.ID).Run}
+	record := Record{Time: started.UTC(), Task: task.ID, Type: task.Type, Difficulty: task.Difficulty, Urgent: task.Urgent, Spare: task.Spare, Workflow: flow.Name, Steps: flow.Steps, Outcome: Held, Before: e.Ledger.Totals(task.ID).Run}
 	// The budget knows the task by its ID, so its limit covers every attempt and
 	// every later try.
 	run := task.ID
