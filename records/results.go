@@ -58,8 +58,9 @@ type Result struct {
 // Share is the part of the finished tasks that was accepted.
 func (r Result) Share() float64 { return float64(r.Accepted) / float64(max(r.Finished, 1)) }
 
-// Results sums the real work up by type, difficulty and option.
-func (b *Book) Results(prices map[string]Prices) []Result {
+// Results sums the real work up by type, difficulty and option. With last above zero, only that many
+// of an option's latest finished tasks count.
+func (b *Book) Results(prices map[string]Prices, last int) []Result {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	fates := map[string]Fate{}
@@ -70,6 +71,7 @@ func (b *Book) Results(prices map[string]Prices) []Result {
 	}
 	var all []*Result
 	tasks := map[*Result]map[string][]cascade.Record{} // the finished runs
+	order := map[*Result][]string{}                    // their tasks, by their latest run
 	for _, l := range b.lines {
 		run := l.Run
 		if run == nil || run.Repeat != "" || run.Outcome == cascade.Started {
@@ -88,6 +90,7 @@ func (b *Book) Results(prices map[string]Prices) []Result {
 		switch run.Outcome {
 		case cascade.Accepted, cascade.Rejected:
 			tasks[r][run.Task] = append(tasks[r][run.Task], *run)
+			order[r] = append(slices.DeleteFunc(order[r], func(id string) bool { return id == run.Task }), run.Task)
 		case cascade.Lost:
 			r.Lost++
 		default:
@@ -96,8 +99,11 @@ func (b *Book) Results(prices map[string]Prices) []Result {
 	}
 	sums := make([]Result, 0, len(all))
 	for _, r := range all {
-		for _, runs := range tasks[r] {
-			r.add(runs, fates, prices)
+		for _, id := range slices.Backward(order[r]) {
+			if last > 0 && r.Finished == last {
+				break
+			}
+			r.add(tasks[r][id], fates, prices)
 		}
 		var dearest budget.Micro
 		for _, worth := range r.dearest {
