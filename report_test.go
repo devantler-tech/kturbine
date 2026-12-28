@@ -5,6 +5,9 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/devantler-tech/kturbine/cascade"
+	"github.com/devantler-tech/kturbine/records"
 )
 
 // did is what an option did: finished tasks with their outcome, and what one session used.
@@ -102,5 +105,69 @@ func TestTheReportOfOneOption(t *testing.T) {
 	b.config["listPrices"] = map[string]any{"m": map[string]any{"input": 1, "cached": 1}}
 	if _, err := b.start(t, "-report"); err == nil || !strings.Contains(err.Error(), `listPrices "m"`) {
 		t.Fatalf("a price that was left out: %v", err)
+	}
+}
+
+func TestTheReportKeepsDifficultiesApart(t *testing.T) {
+	b := newBench(t)
+	option := func(name string) any {
+		return map[string]any{"name": name, "steps": []any{map[string]any{"lane": "plan", "model": "m", "effort": name}}}
+	}
+	b.config["workflows"] = map[string]any{"fix": map[string]any{"accepted": 0.8, "options": []any{option("low"), option("high")}}}
+	b.config["listPrices"] = map[string]any{"m": map[string]any{"input": 1, "cached": 1, "output": 10}}
+	if _, err := b.start(t, "-create"); err != nil {
+		t.Fatal(err)
+	}
+	// Low is cheap and good enough, high is dearer and better.
+	as := func(difficulty, lines string) string {
+		return strings.ReplaceAll(lines, `"type":"fix"`, `"type":"fix","difficulty":"`+difficulty+`"`)
+	}
+	both := did{kept: 24, rejected: 6, output: 100}.records("low") + did{kept: 30, output: 9000}.records("high")
+	b.file(t, "state/records", as("small", both)+strings.ReplaceAll(as("sensitive", both), "o/r#", "o/r#9")+
+		strings.ReplaceAll(as("large", did{kept: 30, output: 1}.records("low")), "o/r#", "o/r#8"))
+	out, err := b.start(t, "-report")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`fix small: suggests "low", the cheapest option that reaches 80%.`,
+		`fix sensitive: suggests "high", the option with the most accepted results that reaches 80%.`,
+		`fix large: no suggestion, "high" has 0 finished tasks`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("%q is missing in\n%s", want, out)
+		}
+	}
+}
+
+func TestARecordSaysHowHardAndHowUrgent(t *testing.T) {
+	for file, want := range map[string]string{
+		good: `"difficulty":"sensitive"`, // nobody said it, so the hardest counts
+		strings.Replace(good, `"prompt"`, `"difficulty":"small","urgent":true,"prompt"`, 1): `"difficulty":"small","urgent":true`,
+	} {
+		b := newBench(t)
+		if _, err := b.start(t, "-create"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := b.start(t, "-task", b.file(t, "task", file)); err != nil {
+			t.Logf("the run ended with: %v", err)
+		}
+		if got := b.read("state/records"); strings.Count(got, want) != 2 { // its start and its end
+			t.Errorf("%s is not in both records:\n%s", want, got)
+		}
+	}
+}
+
+func TestSensitiveTasksAreComparedWithoutTheirCost(t *testing.T) {
+	step := func(lane string) []cascade.Step { return []cascade.Step{{Lane: lane, Model: lane}} }
+	choice := cascade.Choice{Accepted: 0.8, Options: []cascade.Workflow{{Name: "plan", Steps: step("plan")}, {Name: "paid", Steps: step("paid")}}}
+	for difficulty, want := range map[cascade.Difficulty]string{"sensitive": "paid", "small": ""} {
+		results := []records.Result{
+			{Type: "fix", Difficulty: difficulty, Steps: step("plan"), Finished: 30, Accepted: 27, Runs: 30, Worth: 1, NoPrice: "plan"},
+			{Type: "fix", Difficulty: difficulty, Steps: step("paid"), Finished: 30, Accepted: 29, Paid: 1000},
+		}
+		if got, err := suggest("fix", difficulty, choice, results); got != want || (err == nil) != (want != "") {
+			t.Errorf("%s: suggests %q, %v", difficulty, got, err)
+		}
 	}
 }
