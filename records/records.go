@@ -249,3 +249,15 @@ func (b *Book) Waiting() []Draft {
 	}
 	return waiting
 }
+
+// Failed counts the finished runs of a task that no option solved.
+func (b *Book) Failed(task string) (times int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, l := range b.lines {
+		if r := l.Run; r != nil && r.Repeat == "" && r.Task == task && r.Outcome == cascade.Rejected {
+			times++
+		}
+	}
+	return times
+}

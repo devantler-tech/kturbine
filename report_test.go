@@ -138,6 +138,14 @@ func TestTheReportKeepsDifficultiesApart(t *testing.T) {
 			t.Errorf("%q is missing in\n%s", want, out)
 		}
 	}
+	// Options that are only proven are in the settings too, and they are what is compared.
+	b.config["workflows"] = map[string]any{"fix": map[string]any{"accepted": 0.8, "options": []any{option("max")}, "proven": map[string]any{"small": []any{option("low"), option("high")}}}}
+	if out, err = b.start(t, "-report"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, `fix small: suggests "low"`) || strings.Count(out, "not in the settings") != 3 { // large low, sensitive low and high
+		t.Errorf("the proven options are missing in\n%s", out)
+	}
 }
 
 func TestARecordSaysHowHardAndHowUrgent(t *testing.T) {
