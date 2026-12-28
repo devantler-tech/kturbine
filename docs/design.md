@@ -82,7 +82,8 @@ would win while leaving work undone.
 - An accepted result is looked at again after 30 days. A repair is found by its title and by naming the draft or its issue, never
   by a model's opinion.
 - The time ends at a usable draft, not at a merge, and a step up after a failed try is part of it. If fewer than 9 of 10 tasks got a
-  usable draft at all, the option has no such time and can't be picked for an urgent task.
+  usable draft at all, the option has no such time and can't be picked for an urgent task. If no proven option has one, the
+  task counts as normal, because a proven option is still better than an unproven one.
 - Waiting for a review or for a free check is part of the task's time, but no model changes it. So it is recorded apart from the
   time to a usable draft, and options are not compared by it.
 - On a subscription every run looks equally dear, whatever model and level it used. So the tokens of each attempt are recorded and
@@ -138,8 +139,8 @@ The engine does not choose between the two by itself yet.
 The proven options are in the reviewed settings. The engine picks among them for each task, and never adds one by itself. Each record
 names the difficulty, the situation and the option, so the next look at the results can show whether the choice was right.
 
-**Not built yet:** today the settings name one workflow for each kind of task, and the engine reads neither difficulty nor
-situation. The steps are in [#36](https://github.com/devantler-tech/kturbine/issues/36).
+**Not built yet:** whoever hands over a task says its difficulty and whether it is urgent. The engine doesn't look them up. The steps
+are in [#36](https://github.com/devantler-tech/kturbine/issues/36).
 
 ## Comparing options
 

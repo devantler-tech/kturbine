@@ -96,7 +96,7 @@ func TestResultsSurviveARestart(t *testing.T) {
 	}
 	want := []Result{{Type: "fix", Name: "single", Finished: 4, Accepted: 1, Paid: 20, Waiting: 1, Held: 1}}
 	for _, cut := range []string{"", `{"run":{"ty`} { // the second time, a crash cut the last line off
-		if got := b.Results(nil); !reflect.DeepEqual(got, want) || !reflect.DeepEqual(b.Waiting(), []Draft{{Pull: "o/r#1", Task: "o/r#1accepted", Kept: true}, {Pull: "o/r#4", Task: "o/r#4accepted"}}) {
+		if got := b.Results(nil, 0); !reflect.DeepEqual(got, want) || !reflect.DeepEqual(b.Waiting(), []Draft{{Pull: "o/r#1", Task: "o/r#1accepted", Kept: true}, {Pull: "o/r#4", Task: "o/r#4accepted"}}) {
 			t.Fatalf("got %+v, waiting %v", got, b.Waiting())
 		}
 		if err := b.Close(); err != nil {
@@ -117,7 +117,7 @@ func TestResultsSurviveARestart(t *testing.T) {
 	if err := b.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if b, err = Open(path); err != nil || b.Results(nil)[0].Held != 2 {
+	if b, err = Open(path); err != nil || b.Results(nil, 0)[0].Held != 2 {
 		t.Fatalf("%v", err)
 	}
 	if err := b.Close(); err != nil {
@@ -165,12 +165,12 @@ func TestTheLaterLookReplacesTheFirst(t *testing.T) {
 	if n != 1 {
 		t.Fatalf("%d verdicts were taken", n)
 	}
-	if b.Results(nil)[0].Accepted == 1 {
+	if b.Results(nil, 0)[0].Accepted == 1 {
 		if err := b.Judge(Verdict{Time: time.Unix(2, 0), Pull: "p", Fate: Repaired}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if r := b.Results(nil)[0]; r.Accepted != 0 || r.Finished != 1 || r.Lost != 1 {
+	if r := b.Results(nil, 0)[0]; r.Accepted != 0 || r.Finished != 1 || r.Lost != 1 {
 		t.Fatalf("%+v", r)
 	}
 	if open := b.Unfinished(); len(open) != 1 || open[0].Task != "a" {
@@ -218,5 +218,45 @@ func TestTheOptionWithTheFewestFinishedTasksIsNext(t *testing.T) {
 	// What was done with small tasks is no turn for large ones.
 	if got := b.Next("fix", cascade.Large, options).Name; got != "a" {
 		t.Fatalf("%s is next for a large task", got)
+	}
+}
+
+func TestAPlanIsBehindOnlyByAFreshFigure(t *testing.T) {
+	now := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+	half := now.Add(84 * time.Hour) // half of the week is over
+	for name, tc := range map[string]struct {
+		ago   time.Duration
+		weeks []*cascade.Week // of attempts, the latest last
+		want  bool
+	}{
+		"behind":            {time.Hour, []*cascade.Week{{Used: 49, Resets: half}}, true},
+		"ahead":             {time.Hour, []*cascade.Week{{Used: 50, Resets: half}}, false},
+		"the latest counts": {time.Hour, []*cascade.Week{{Used: 10, Resets: half}, {Used: 60, Resets: half}, nil}, false},
+		"too old":           {4 * time.Hour, []*cascade.Week{{Used: 10, Resets: half}}, false},
+		"a new week began":  {time.Hour, []*cascade.Week{{Used: 10, Resets: now.Add(-time.Minute)}}, false},
+		"no such week":      {time.Hour, []*cascade.Week{{Used: 10, Resets: now.Add(200 * time.Hour)}}, false},
+		"nobody said it":    {time.Hour, []*cascade.Week{nil}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b, err := Open(filepath.Join(t.TempDir(), "book"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = b.Close() }()
+			// The run began long before its figure was seen.
+			run := cascade.Record{Time: now.Add(-100 * time.Hour), Task: "1", Type: "fix", Outcome: cascade.Held}
+			for _, week := range tc.weeks {
+				if week != nil {
+					week.Seen = now.Add(-tc.ago)
+				}
+				run.Attempts = append(run.Attempts, cascade.Attempt{Step: cascade.Step{Lane: "l"}, Tokens: &cascade.Tokens{Week: week}})
+			}
+			if err := b.Add(run); err != nil {
+				t.Fatal(err)
+			}
+			if b.Behind("l", now) != tc.want || b.Behind("another", now) {
+				t.Fatal("wrong")
+			}
+		})
 	}
 }

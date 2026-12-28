@@ -62,7 +62,8 @@ kturbine -config <settings> -report -repeat <list>   # prints what those tries s
 Without `-draft` it still starts the agent, uses up a run and takes the claim on GitHub for that time. The run counts as
 held. The `config` type in `main.go` describes the settings. A task is `{"id": "owner/repository#7", "type": "fix", "difficulty": "small", "prompt": "..."}`.
 `difficulty` is `small`, `large` or `sensitive`, as [the design](docs/design.md) defines them. Without it the task counts as `sensitive`. An
-urgent task also has `"urgent": true`. Both are recorded, and they don't change the choice yet.
+urgent task also has `"urgent": true`. Both are recorded, and they decide which
+option the task gets. See below.
 The agent is told the repository and the issue's number, but not the issue's text.
 While something of the last start is not over, it tries again every minute and starts nothing new. If you stop it, start
 it again within two hours, or the claim lapses.
@@ -104,6 +105,22 @@ A draft counts as repaired if its issue was opened again, or if a merged pull re
 its issue and its title starts with `fix` or `revert`. A repair that names neither is not seen. While the engine works, the
 records are locked and the command fails.
 
+## Which option a task gets
+
+Usually the `options` of a type take turns, so that they can be compared. Once some have shown that they are good enough for a difficulty,
+the settings can name them as `proven`, with today's choice first:
+
+```json
+"workflows": {"fix": {"accepted": 0.8, "options": [...], "proven": {"small": [...], "sensitive": [...]}}}
+```
+
+A task of that difficulty then gets one of them, by its latest 30 results: a normal task the cheapest, an urgent one the one that is
+soonest done with nine of ten tasks, and a sensitive one the one with the most accepted results. A normal task gets the one with
+the most accepted results per hour of work if its plan would have some of its week left over. That is so if the harness said within the last three hours,
+with a line such as `[lane] the plan's week is 12.5% used and ends 2027-01-04T00:10:57Z`, that less was used than at an even pace. An option with fewer than 30 results
+can't win against today's choice, and one that falls below `accepted` is out. If all are out, the `options` take turns again.
+Each failed try moves the task one difficulty up, if something is proven there.
+
 ## What a result costs
 
 `-report` prints a table with a line for every type of task, difficulty and option, and then a suggestion for each type and difficulty. It only reads the records,
@@ -123,7 +140,8 @@ also while the engine works. It changes nothing: a new choice is a reviewed chan
   attempt, like an unusable answer. It is held if its harness had not yet named the model and the level, because then nobody knows
   which model got stuck. A harness that names them only at the end, as for Codex, never shows a stuck agent as failed.
 
-It suggests the cheapest option that reaches `accepted`, or for sensitive tasks the one with the most accepted results. It suggests nothing while one of the options has fewer than 30 finished tasks. A failure is
+It suggests the cheapest option that reaches `accepted`, or for sensitive tasks the one with the most accepted results. It suggests nothing while one of the options has fewer than 30 finished tasks. Of proven
+options only the latest 30 tasks count for this, because the engine picks by them too. A failure is
 known at once and a kept draft only after 7 days, so the accepted share starts too low and never too high.
 
 The public prices go into the settings, in dollars per million tokens. `written` is for a provider that charges extra for writing to its cache:

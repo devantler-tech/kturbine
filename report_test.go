@@ -138,6 +138,23 @@ func TestTheReportKeepsDifficultiesApart(t *testing.T) {
 			t.Errorf("%q is missing in\n%s", want, out)
 		}
 	}
+	// Options that are only proven are in the settings too, and they are what is compared.
+	b.config["workflows"] = map[string]any{"fix": map[string]any{"accepted": 0.8, "options": []any{option("max")}, "proven": map[string]any{"small": []any{option("low"), option("high")}}}}
+	if out, err = b.start(t, "-report"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, `fix small: suggests "low"`) || strings.Count(out, "not in the settings") != 3 { // large low, sensitive low and high
+		t.Errorf("the proven options are missing in\n%s", out)
+	}
+	// Low was good for a long time, and its latest tasks all failed. No more task goes there.
+	b.file(t, "state/records", as("small", did{kept: 300, output: 100}.records("low")+
+		strings.ReplaceAll(did{rejected: 30, output: 100}.records("low"), "o/r#", "o/r#7")+did{kept: 30, output: 9000}.records("high")))
+	if out, err = b.start(t, "-report"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, `fix small: suggests "high"`) || !strings.Contains(out, "300 (91%)") {
+		t.Errorf("it doesn't go by the latest tasks, or hides the old ones:\n%s", out)
+	}
 }
 
 func TestARecordSaysHowHardAndHowUrgent(t *testing.T) {
