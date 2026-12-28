@@ -97,12 +97,13 @@ type Tokens struct {
 type Week struct {
 	Used   float64   `json:"usedPercent"`
 	Resets time.Time `json:"resets"`
+	Seen   time.Time `json:"seen"` // when the attempt ended
 }
 
-// Behind says whether less was used at a time than an even pace would have used by then.
-func (w Week) Behind(at time.Time) bool {
+// Behind says whether less was used than an even pace would have used by then.
+func (w Week) Behind() bool {
 	const week = 7 * 24 * time.Hour
-	left := w.Resets.Sub(at)
+	left := w.Resets.Sub(w.Seen)
 	return left > 0 && left <= week && w.Used < 100*float64(week-left)/float64(week)
 }
 
@@ -354,6 +355,9 @@ func (e *Engine) attempt(ctx context.Context, run string, step Step, task Task, 
 		return a, nil
 	}
 	workspace, used, err := e.Runner.Run(ctx, run, step, task, *evidence)
+	if used != nil && used.Week != nil {
+		used.Week.Seen = e.Now().UTC()
+	}
 	a.Tokens = used
 	if (errors.Is(err, ErrStuck) || errors.Is(err, ErrOffLimits)) && !errors.Is(err, ErrStillRunning) && context.Cause(ctx) == nil {
 		a.Outcome, a.Detail, *evidence = Rejected, err.Error(), ErrStuck.Error()
