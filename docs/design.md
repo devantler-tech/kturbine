@@ -10,6 +10,30 @@
   that would cross a limit.
 - The checks of the repository decide if work is good, never a model's opinion.
 
+## Direction
+
+KTurbine is to give every task of every coding agent the option that is proven best for it: **which provider, which model, which
+reasoning level, and whether a subscription or a paid call does it.** It has three parts:
+
+| Part                                 | What it does                                                                                   | Today                                                                                                           |
+|--------------------------------------|------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------|
+| **The choice,** before a task starts | Picks one of the proven options, by difficulty, urgency and what is left of each plan          | Not built yet: each agent has one fixed model and level. [The rules](#which-option-does-a-task-get) are written |
+| **The harness,** inside each run     | Carries the choice out, paces a subscription, and saves notes while the agent works            | In `devantler-tech/platform`, in every scheduled run                                                            |
+| **The scoreboard,** outside the runs | Keeps what was accepted, how fast and at what cost, for every provider and way of paying alike | Here, tested with scripted answers                                                                              |
+
+- **Why the choice is not only inside a run:** a run can change its level between two tasks
+  ([#50](https://github.com/devantler-tech/kturbine/issues/50)). But it signs in to one provider and pays in one way, so anything else
+  means another agent. That choice falls before a run takes the task
+  ([#51](https://github.com/devantler-tech/kturbine/issues/51)). Paid calls keep their meter.
+- **Why a harness at all:** agents that choose their own tasks gain nothing from an engine beside them.
+- **Why the scoreboard is separate:** one run cannot see the others, and an agent must not judge its own work.
+- **Not tied to kagent:** what only kagent needs stays in a small part of its own. If KTurbine ever has to do kagent's work too, that
+  is a decision of its own ([#9](https://github.com/devantler-tech/kturbine/issues/9)).
+- **What may go:** the claims and the drafts of its own, because the daily agents have both. The first comparison helps to decide it
+  ([#48](https://github.com/devantler-tech/kturbine/issues/48)).
+
+The rest of this page describes what is built, and says so where something is not.
+
 ## Fixed points
 
 1. The engine only decides which models do a task and how. It does not decide which work matters.
@@ -62,14 +86,15 @@ would win while leaving work undone.
 - Waiting for a review or for a free check is part of the task's time, but no model changes it. So it is recorded apart from the
   time to a usable draft, and options are not compared by it.
 - On a subscription every run looks equally dear, whatever model and level it used. So the tokens of each attempt are recorded and
-  weighed with the provider's public prices. That is a measure and not money, so it is never added to what a paid lane spent, and the
-  two are not compared.
+  weighed with the provider's public prices. That is a measure and not money, so it is never added to what a paid lane spent. The
+  two are compared only as [described below](#subscription-or-paid-calls).
 - A quick, cheap and correct change that nobody needed has no value. Which work matters is decided before the engine starts, by its
   effect on the business.
 
 ### Which option does a task get?
 
-An **option** is a model with a reasoning level. Only options proven for this kind of task and this difficulty can be picked.
+An **option** is a provider's model with a reasoning level, on a subscription or as paid calls. Only options proven for this kind of
+task and this difficulty can be picked.
 The situation then decides:
 
 | Situation                                                         | The option with                          |
@@ -94,6 +119,21 @@ count.
 - **A sensitive task** gets the option with the most accepted results, in every situation. Price and speed don't count.
 - **No evidence, no change.** Until a kind of task and a difficulty have 30 results of their own, today's choice stays. Results of
   small tasks say nothing about large ones.
+
+### Subscription or paid calls?
+
+Both are options like any other, with the same measure of a good result. Their costs differ in kind, so there are two questions:
+
+1. **For one task:** what is left of a subscription costs nothing more. So a proven subscription option goes first. A paid one is
+   picked when no subscription option is proven for the task, or when an urgent task would have to wait for one, and only within the
+   limits of the meter.
+2. **For what to have at all:** what does a plan cost for each accepted result, and what would the same results have cost as paid
+   calls? A plan that is hardly used is dear, however cheap each run looks. This is looked at before a plan is renewed or when prices
+   change ([#18](https://github.com/devantler-tech/kturbine/issues/18)), and only people buy or cancel.
+
+The engine does not choose between the two by itself yet.
+
+### Who changes the options?
 
 The proven options are in the reviewed settings. The engine picks among them for each task, and never adds one by itself. Each record
 names the difficulty, the situation and the option, so the next look at the results can show whether the choice was right.
