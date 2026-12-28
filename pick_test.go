@@ -95,7 +95,7 @@ func TestTheSituationDecides(t *testing.T) {
 			for lane, used := range tc.used {
 				step := cascade.Step{Lane: lane, Model: "m", Effort: "any"}
 				if err := book.Add(cascade.Record{Time: now, Task: "o/r#8", Type: "feat", Steps: []cascade.Step{step}, Outcome: cascade.Held, Attempts: []cascade.Attempt{
-					{Step: step, Tokens: &cascade.Tokens{Week: &cascade.Week{Used: used, Resets: now.Add(84 * time.Hour)}}},
+					{Step: step, Tokens: &cascade.Tokens{Week: &cascade.Week{Used: used, Resets: now.Add(84 * time.Hour), Seen: now}}},
 				}}); err != nil {
 					t.Fatal(err)
 				}

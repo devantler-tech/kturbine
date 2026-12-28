@@ -243,8 +243,12 @@ func TestAPlanIsBehindOnlyByAFreshFigure(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer func() { _ = b.Close() }()
-			run := cascade.Record{Time: now.Add(-tc.ago), Task: "1", Type: "fix", Outcome: cascade.Held}
+			// The run began long before its figure was seen.
+			run := cascade.Record{Time: now.Add(-100 * time.Hour), Task: "1", Type: "fix", Outcome: cascade.Held}
 			for _, week := range tc.weeks {
+				if week != nil {
+					week.Seen = now.Add(-tc.ago)
+				}
 				run.Attempts = append(run.Attempts, cascade.Attempt{Step: cascade.Step{Lane: "l"}, Tokens: &cascade.Tokens{Week: week}})
 			}
 			if err := b.Add(run); err != nil {
