@@ -178,3 +178,30 @@ func TestOnlyTheLatestTasksCount(t *testing.T) {
 		t.Error("the failed tries are wrong")
 	}
 }
+
+func TestResultsPerHourCountAllWork(t *testing.T) {
+	run := func(task string, outcome cascade.Outcome, seconds float64) cascade.Record {
+		return cascade.Record{Task: task, Type: "fix", Outcome: outcome, Pull: "o/r#9" + task, Attempts: []cascade.Attempt{{Seconds: seconds}}}
+	}
+	for name, tc := range map[string]struct {
+		last float64
+		want float64
+	}{"measured": {1800, 0.5}, "one is not": {0, 0}} {
+		t.Run(name, func(t *testing.T) {
+			b, err := Open(filepath.Join(t.TempDir(), "records"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = b.Close() }()
+			// Two hours of work for one accepted draft: a failed try, the good one, and a task nobody solved.
+			err = errors.Join(b.Add(run("1", cascade.Rejected, 1800)), b.Add(run("1", cascade.Accepted, 3600)), b.Add(run("2", cascade.Rejected, tc.last)),
+				b.Judge(Verdict{Time: time.Unix(1, 0), Pull: "o/r#91", Fate: Kept}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := b.Results(nil, 0)[0].PerHour(); got != tc.want {
+				t.Fatalf("%v an hour, not %v", got, tc.want)
+			}
+		})
+	}
+}

@@ -42,6 +42,9 @@ type Result struct {
 	// NineOfTen is the time in which nine of ten finished tasks had their accepted draft, with
 	// their failed tries and the checks. It is zero if fewer were accepted, or nobody measured it.
 	NineOfTen time.Duration
+	// Worked is the time of all finished tasks, also of those without an accepted draft. It is zero if
+	// one of them was not measured.
+	Worked time.Duration
 	// With one of these Worth is too low: a model without a public price in the settings, and
 	// one of whose runs nobody ever said what they used.
 	NoPrice, NoTokens string
@@ -53,6 +56,7 @@ type Result struct {
 	dearest map[cascade.Step]budget.Micro // the measured runs, by step
 	silent  map[cascade.Step]int          // the unmeasured ones
 	times   []time.Duration               // what each accepted task took
+	noTime  bool
 }
 
 // Share is the part of the finished tasks that was accepted.
@@ -125,6 +129,9 @@ func (b *Book) Results(prices map[string]Prices, last int) []Result {
 		if last := (9*r.Finished+9)/10 - 1; last >= 0 && last < len(r.times) {
 			r.NineOfTen = r.times[last]
 		}
+		if r.noTime {
+			r.Worked, r.noTime = 0, false
+		}
 		r.dearest, r.silent, r.times = nil, nil, nil
 		sums = append(sums, *r)
 	}
@@ -132,6 +139,14 @@ func (b *Book) Results(prices map[string]Prices, last int) []Result {
 		return cmp.Or(cmp.Compare(a.Type, b.Type), cmp.Compare(a.Difficulty, b.Difficulty))
 	})
 	return sums
+}
+
+// PerHour is how many accepted results an hour of work gave, or zero if nobody measured it.
+func (r Result) PerHour() float64 {
+	if r.Worked == 0 {
+		return 0
+	}
+	return float64(r.Accepted) / r.Worked.Hours()
 }
 
 // add counts one task with all its finished runs.
@@ -148,9 +163,11 @@ func (r *Result) add(runs []cascade.Record, fates map[string]Fate, prices map[st
 		return
 	}
 	r.Finished++
+	took := took(runs)
+	r.Worked, r.noTime = r.Worked+took, r.noTime || took == 0
 	if accepted {
 		r.Accepted++
-		if took := took(runs); took > 0 {
+		if took > 0 {
 			r.times = append(r.times, took)
 		}
 	}
