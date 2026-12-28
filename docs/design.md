@@ -143,6 +143,10 @@ names the difficulty, the situation and the option, so the next look at the resu
 
 ## Comparing options
 
+The offline market report compares two saved catalogs and shows public observations by provider and
+model. It produces evidence to check against provider documentation before selecting an experiment.
+The workflow settings and accepted-result comparisons continue to govern which options run.
+
 Options are compared per kind of task, in two stages. The rule below was
 written before the first result. Changing it later needs new tasks.
 
