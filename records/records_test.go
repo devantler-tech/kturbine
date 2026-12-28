@@ -220,3 +220,43 @@ func TestTheOptionWithTheFewestFinishedTasksIsNext(t *testing.T) {
 		t.Fatalf("%s is next for a large task", got)
 	}
 }
+
+func TestAPlanIsBehindOnlyByAFreshFigure(t *testing.T) {
+	now := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+	half := now.Add(84 * time.Hour) // half of the week is over
+	for name, tc := range map[string]struct {
+		ago   time.Duration
+		weeks []*cascade.Week // of attempts, the latest last
+		want  bool
+	}{
+		"behind":            {time.Hour, []*cascade.Week{{Used: 49, Resets: half}}, true},
+		"ahead":             {time.Hour, []*cascade.Week{{Used: 50, Resets: half}}, false},
+		"the latest counts": {time.Hour, []*cascade.Week{{Used: 10, Resets: half}, {Used: 60, Resets: half}, nil}, false},
+		"too old":           {4 * time.Hour, []*cascade.Week{{Used: 10, Resets: half}}, false},
+		"a new week began":  {time.Hour, []*cascade.Week{{Used: 10, Resets: now.Add(-time.Minute)}}, false},
+		"no such week":      {time.Hour, []*cascade.Week{{Used: 10, Resets: now.Add(200 * time.Hour)}}, false},
+		"nobody said it":    {time.Hour, []*cascade.Week{nil}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b, err := Open(filepath.Join(t.TempDir(), "book"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = b.Close() }()
+			// The run began long before its figure was seen.
+			run := cascade.Record{Time: now.Add(-100 * time.Hour), Task: "1", Type: "fix", Outcome: cascade.Held}
+			for _, week := range tc.weeks {
+				if week != nil {
+					week.Seen = now.Add(-tc.ago)
+				}
+				run.Attempts = append(run.Attempts, cascade.Attempt{Step: cascade.Step{Lane: "l"}, Tokens: &cascade.Tokens{Week: week}})
+			}
+			if err := b.Add(run); err != nil {
+				t.Fatal(err)
+			}
+			if b.Behind("l", now) != tc.want || b.Behind("another", now) {
+				t.Fatal("wrong")
+			}
+		})
+	}
+}

@@ -95,8 +95,8 @@ proven. What a plan has left at its reset is lost, so saving it gains nothing.
 The proven options are in the reviewed settings. The engine picks among them for each task, and never adds one by itself. Each record
 names the difficulty, the situation and the option, so the next look at the results can show whether the choice was right.
 
-**Not built yet:** the engine doesn't know what a plan has left, so the situation "allowance left over" is never picked. And whoever
-hands over a task says its difficulty and whether it is urgent. The engine doesn't look them up. The steps are in [#36](https://github.com/devantler-tech/kturbine/issues/36).
+**Not built yet:** whoever hands over a task says its difficulty and whether it is urgent. The engine doesn't look them up. The steps
+are in [#36](https://github.com/devantler-tech/kturbine/issues/36).
 
 ## Comparing options
 

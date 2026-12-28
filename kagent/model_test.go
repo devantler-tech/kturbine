@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/devantler-tech/kturbine/cascade"
 )
@@ -146,6 +147,31 @@ func TestTokensComeFromTheHarness(t *testing.T) {
 			c := start(t, &fake{states: []string{tc.state}, history: tc.said})
 			_, got, _ := c.Run(context.Background(), "r", cascade.Step{Lane: "a", Model: "m", Effort: "high"}, cascade.Task{Prompt: "p", Claim: "c"}, "")
 			if tc.known != (got != nil) || tc.known && *got != want {
+				t.Fatalf("got %+v", got)
+			}
+		})
+	}
+}
+
+func TestTheWeekComesFromTheHarness(t *testing.T) {
+	const line = "[lane] the plan's week is 12.5% used and ends 2027-01-04T00:10:57Z"
+	want := cascade.Week{Used: 12.5, Resets: time.Date(2027, 1, 4, 0, 10, 57, 0, time.UTC)}
+	for name, tc := range map[string]struct {
+		said  []string
+		known bool
+	}{
+		"said":          {[]string{line}, true},
+		"nobody says":   {nil, false},
+		"said twice":    {[]string{line, line}, false},
+		"in a sentence": {[]string{"It was " + line}, false},
+		"too much":      {[]string{strings.Replace(line, "12.5", "101", 1)}, false},
+		"no such time":  {[]string{strings.Replace(line, "2027-01", "2027-13", 1)}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			said := append([]string{"[lane] this turn was served by m\n[lane] this turn ran at high effort", "[lane] this turn used 1 input, 2 cached, 3 written, 4 output tokens"}, tc.said...)
+			c := start(t, &fake{states: []string{"COMPLETED"}, history: said})
+			_, got, _ := c.Run(context.Background(), "r", cascade.Step{Lane: "a", Model: "m", Effort: "high"}, cascade.Task{Prompt: "p", Claim: "c"}, "")
+			if got == nil || tc.known != (got.Week != nil) || tc.known && (got.Week.Used != want.Used || !got.Week.Resets.Equal(want.Resets)) {
 				t.Fatalf("got %+v", got)
 			}
 		})
