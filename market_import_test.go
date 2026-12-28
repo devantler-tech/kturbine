@@ -11,7 +11,7 @@ import (
 func TestMarketImportFeedsMarketChanges(t *testing.T) {
 	dir := t.TempDir()
 	const source = `{
-		"second": {"id":"second","models":{"other":{"id":"other","release_date":"soon","reasoning":false}}},
+		"second": {"id":"second","models":{"other":{"id":"other","release_date":"soon","reasoning":false,"limit":{"context":0}}}},
 		"first": {"id":"first","api":"https://example.invalid","models":{
 			"vendor/example": {"id":"vendor/example","release_date":"2026-11","cost":{"input":0,"output":2,"cache_read":0.25,"cache_write":0.5},
 				"tool_call":true,"reasoning":true,"limit":{"context":64000},
@@ -82,7 +82,7 @@ func TestMarketImportRefusesInvalidSource(t *testing.T) {
 		{"mismatched model", `{"a":{"id":"a","models":{"m":{"id":"other"}}}}`},
 		{"incomplete cost", `{"a":{"id":"a","models":{"m":{"id":"m","cost":{"output":1}}}}}`},
 		{"negative price", `{"a":{"id":"a","models":{"m":{"id":"m","cost":{"input":0,"output":-1}}}}}`},
-		{"invalid context", `{"a":{"id":"a","models":{"m":{"id":"m","limit":{"context":0}}}}}`},
+		{"invalid context", `{"a":{"id":"a","models":{"m":{"id":"m","limit":{"context":-1}}}}}`},
 		{"invalid reasoning level", `{"a":{"id":"a","models":{"m":{"id":"m","reasoning_options":[{"type":"effort","values":[" "]}]}}}}`},
 	} {
 		t.Run(trial.name, func(t *testing.T) {

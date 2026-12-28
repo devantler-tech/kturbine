@@ -91,6 +91,10 @@ func (source modelsDevModel) marketModel(id marketModelID) (marketModel, error) 
 		Reasoning:     source.Reasoning,
 		ContextTokens: source.Limit.Context,
 	}
+	// The list says 0 for some models that make pictures. That is no size, so it stays unknown.
+	if model.ContextTokens != nil && *model.ContextTokens == 0 {
+		model.ContextTokens = nil
+	}
 	if !marketName(id.Model) || id.Model != source.ID {
 		return model, errors.New("model ID does not match the catalog key")
 	}
