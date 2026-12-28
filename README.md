@@ -38,6 +38,8 @@ repositories, scripts and agents, and other set-ups need changes in the code.
 - `records`: every run's start and end with its models, levels and tokens, and later what became of its draft. They also say whose
   turn it is.
 - `compare`: says which option tries a merged change next, and what the tries show.
+- `notes`: keeps an agent's notes in a WebDAV store, one run at a time, and puts them aside when a run is cut off. It comes from the
+  Platform repository, and nothing here uses it yet.
 - `main.go`: the program that joins the parts, and runs the meter when a lane costs money per call.
 - `network`: shows in a throwaway cluster that a paid agent reaches its model through the meter only, and that an agent that repeats
   merged changes can't look the answer up. `rules.yaml` has the network rules both need.
