@@ -23,14 +23,11 @@ func (s *Store) RetainPrivateArchive(ctx context.Context, candidate string, noti
 	if s.folder != stateFolder {
 		return errors.New("private recovery requires the role memory store")
 	}
-	file, info, err := withInfo(os.Open(candidate))
+	file, info, err := regularFile(os.Open(candidate))
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
-	if !info.Mode().IsRegular() {
-		return errors.New("private recovery requires a regular archive")
-	}
 	hash := sha256.New()
 	if _, err := io.Copy(hash, io.NewSectionReader(file, 0, info.Size())); err != nil {
 		return err

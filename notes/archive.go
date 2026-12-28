@@ -74,14 +74,11 @@ func checkStateEntry(name string) error {
 }
 
 func writeFile(writer *tar.Writer, root *os.Root, name string) (err error) {
-	file, info, err := withInfo(root.Open(name))
+	file, info, err := regularFile(root.Open(name))
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
-	if !info.Mode().IsRegular() {
-		return errors.New("state changed into a non-regular file")
-	}
 	if err := writer.WriteHeader(&tar.Header{Name: name, Typeflag: tar.TypeReg, Mode: 0600, Size: info.Size()}); err != nil {
 		return err
 	}
@@ -89,14 +86,17 @@ func writeFile(writer *tar.Writer, root *os.Root, name string) (err error) {
 	return err
 }
 
-// withInfo adds the file's description to an open file, and closes the file when it has none.
-func withInfo(file *os.File, err error) (*os.File, fs.FileInfo, error) {
+// regularFile adds its size and mode to an open file. It closes and refuses anything but a regular file.
+func regularFile(file *os.File, err error) (*os.File, fs.FileInfo, error) {
 	if err != nil {
 		return nil, nil, err
 	}
 	info, err := file.Stat()
 	if err != nil {
 		return nil, nil, errors.Join(err, file.Close())
+	}
+	if !info.Mode().IsRegular() {
+		return nil, nil, errors.Join(errors.New("expected a regular file"), file.Close())
 	}
 	return file, info, nil
 }

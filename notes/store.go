@@ -360,7 +360,7 @@ func (s *Store) read(ctx context.Context, limit int64) (data []byte, err error) 
 
 // Save replaces the stored notes with an archive.
 func (l *Lease) Save(ctx context.Context, archive string) (err error) {
-	file, info, err := withInfo(os.Open(archive))
+	file, info, err := regularFile(os.Open(archive))
 	if err != nil {
 		return err
 	}
