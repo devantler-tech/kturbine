@@ -19,11 +19,9 @@ import (
 )
 
 const (
-	stateFolder  = "/memory/"
-	stateObject  = stateFolder + "state.tar"
-	signInFolder = "/sign-in/"
-	signInObject = signInFolder + "auth.json"
-	leaseLength  = 30 * time.Minute
+	stateFolder = "/memory/"
+	stateObject = stateFolder + "state.tar"
+	leaseLength = 30 * time.Minute
 )
 
 var leaseTime = fmt.Sprintf("Second-%d", leaseLength/time.Second)
@@ -94,11 +92,6 @@ func parseStoreOrigin(address string) (*url.URL, error) {
 // New opens the store of a role's memory.
 func New(address string) (*Store, error) {
 	return openStore(address, stateFolder, stateObject, "the role's memory")
-}
-
-// NewSignIn opens the store of a provider's sign-in.
-func NewSignIn(address string) (*Store, error) {
-	return openStore(address, signInFolder, signInObject, "the sign-in")
 }
 
 func openStore(address, folder, object, holds string) (*Store, error) {
@@ -367,15 +360,11 @@ func (s *Store) read(ctx context.Context, limit int64) (data []byte, err error) 
 
 // Save replaces the stored notes with an archive.
 func (l *Lease) Save(ctx context.Context, archive string) (err error) {
-	file, err := os.Open(archive)
+	file, info, err := withInfo(os.Open(archive))
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
-	info, err := file.Stat()
-	if err != nil {
-		return err
-	}
 	return l.put(ctx, io.NewSectionReader(file, 0, info.Size()), "application/x-tar")
 }
 

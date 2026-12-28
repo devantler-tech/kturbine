@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"io"
-	"io/fs"
 	"os"
 	"path"
 	"slices"
@@ -96,19 +95,10 @@ func snapshot(rootPath string) (map[string]stateEntry, error) {
 		return nil, err
 	}
 	entries := make(map[string]stateEntry)
-	err = fs.WalkDir(root.FS(), ".", func(name string, entry fs.DirEntry, walkErr error) error {
-		if walkErr != nil || name == "." {
-			return walkErr
-		}
-		if err := checkStateEntry(name); err != nil {
-			return err
-		}
-		if entry.IsDir() {
+	err = walkState(root, func(name string, directory bool) error {
+		if directory {
 			entries[name] = stateEntry{directory: true}
 			return nil
-		}
-		if !entry.Type().IsRegular() {
-			return errors.New("state can contain only regular files and directories")
 		}
 		file, err := root.Open(name)
 		if err != nil {

@@ -31,18 +31,9 @@ func writeArchiveWithPrefix(workspace, destination string, prefix []byte) ([sha2
 	writer := tar.NewWriter(io.MultiWriter(file, hash))
 	root, err := os.OpenRoot(workspace)
 	if err == nil {
-		err = fs.WalkDir(root.FS(), ".", func(name string, entry fs.DirEntry, walkErr error) error {
-			if walkErr != nil || name == "." {
-				return walkErr
-			}
-			if err := checkStateEntry(name); err != nil {
-				return err
-			}
-			if entry.IsDir() {
+		err = walkState(root, func(name string, directory bool) error {
+			if directory {
 				return writer.WriteHeader(&tar.Header{Name: name, Typeflag: tar.TypeDir, Mode: 0700})
-			}
-			if !entry.Type().IsRegular() {
-				return errors.New("state can contain only regular files and directories")
 			}
 			return writeFile(writer, root, name)
 		})
@@ -56,6 +47,22 @@ func writeArchiveWithPrefix(workspace, destination string, prefix []byte) ([sha2
 	return digest, nil
 }
 
+// walkState visits every folder and file of a role's state, and refuses anything else.
+func walkState(root *os.Root, visit func(name string, directory bool) error) error {
+	return fs.WalkDir(root.FS(), ".", func(name string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil || name == "." {
+			return walkErr
+		}
+		if err := checkStateEntry(name); err != nil {
+			return err
+		}
+		if !entry.IsDir() && !entry.Type().IsRegular() {
+			return errors.New("state can contain only regular files and directories")
+		}
+		return visit(name, entry.IsDir())
+	})
+}
+
 // checkStateEntry refuses a top-level .claude. The state folder is added to Claude
 // Code with --add-dir, which loads that folder's skills, commands, agents and plugin
 // settings, so state holding one would configure every later run of the role.
@@ -67,15 +74,11 @@ func checkStateEntry(name string) error {
 }
 
 func writeFile(writer *tar.Writer, root *os.Root, name string) (err error) {
-	file, err := root.Open(name)
+	file, info, err := withInfo(root.Open(name))
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
-	info, err := file.Stat()
-	if err != nil {
-		return err
-	}
 	if !info.Mode().IsRegular() {
 		return errors.New("state changed into a non-regular file")
 	}
@@ -84,6 +87,18 @@ func writeFile(writer *tar.Writer, root *os.Root, name string) (err error) {
 	}
 	_, err = io.CopyN(writer, file, info.Size())
 	return err
+}
+
+// withInfo adds the file's description to an open file, and closes the file when it has none.
+func withInfo(file *os.File, err error) (*os.File, fs.FileInfo, error) {
+	if err != nil {
+		return nil, nil, err
+	}
+	info, err := file.Stat()
+	if err != nil {
+		return nil, nil, errors.Join(err, file.Close())
+	}
+	return file, info, nil
 }
 
 func restoreArchive(workspace string, stream io.Reader) (err error) {
