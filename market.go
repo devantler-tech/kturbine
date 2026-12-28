@@ -129,7 +129,11 @@ func compareMarketCatalogs(before, after map[marketModelID]marketModel) []market
 		}
 	}
 	slices.SortFunc(changes, func(a, b marketChange) int {
-		return cmp.Or(cmp.Compare(a.Provider, b.Provider), cmp.Compare(a.Model, b.Model))
+		return compareMarketModelIDs(a.marketModelID, b.marketModelID)
 	})
 	return changes
+}
+
+func compareMarketModelIDs(a, b marketModelID) int {
+	return cmp.Or(cmp.Compare(a.Provider, b.Provider), cmp.Compare(a.Model, b.Model))
 }
