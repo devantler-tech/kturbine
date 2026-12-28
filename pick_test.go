@@ -49,7 +49,7 @@ func TestTheSituationDecides(t *testing.T) {
 		"cheap, but not good enough":                  {with("cheap", deeds{23, 1, 1}), "small", cascade.Task{Difficulty: "small"}, 0, "m", nil, "today"},
 		"quick, but fewer than nine of ten":           {with("quick", deeds{26, 1, 1}), "small", cascade.Task{Difficulty: "small", Urgent: true}, 0, "m", nil, "today"},
 		"urgent, but none has a time":                 {map[string]deeds{"today": {25, 1000, 500}, "cheap": {25, 100, 900}, "quick": {26, 2000, 60}, "best": {26, 5000, 700}}, "small", cascade.Task{Difficulty: "small", Urgent: true}, 0, "m", nil, "cheap"},
-		"without a price, today's choice":             {usual, "small", cascade.Task{Difficulty: "small"}, 0, "other", nil, "today"},
+		"without a price, the task waits":             {usual, "small", cascade.Task{Difficulty: "small"}, 0, "other", nil, ""},
 		"no evidence for this difficulty":             {usual, "large", cascade.Task{Difficulty: "small"}, 0, "m", nil, "today"},
 		"nothing proven for this difficulty":          {usual, "large", cascade.Task{Difficulty: "large"}, 0, "m", nil, "turn"},
 		"all have become worse":                       {map[string]deeds{"today": {1, 1, 1}, "cheap": {1, 1, 1}, "quick": {1, 1, 1}, "best": {1, 1, 1}}, "small", cascade.Task{Difficulty: "small"}, 0, "m", nil, "turn"},
@@ -107,9 +107,9 @@ func TestTheSituationDecides(t *testing.T) {
 			c := config{ListPrices: map[string]records.Prices{tc.price: {Input: 1, Cached: 1, Output: 1}}, Workflows: map[string]cascade.Choice{"fix": {
 				Accepted: 0.8, Options: []cascade.Workflow{option("turn")}, Proven: map[cascade.Difficulty][]cascade.Workflow{"small": proven, "sensitive": proven},
 			}}}
-			got, spared := c.pick(book, tc.task, now)
-			if got.Name != tc.want || spared != strings.HasSuffix(name, "some left") {
-				t.Fatalf("it picked %s, not %s, spared: %v", got.Name, tc.want, spared)
+			got, spared, err := c.pick(book, tc.task, now)
+			if got.Name != tc.want || spared != strings.HasSuffix(name, "some left") || (err != nil) != (tc.want == "") {
+				t.Fatalf("it picked %q, not %q, spared: %v, %v", got.Name, tc.want, spared, err)
 			}
 		})
 	}

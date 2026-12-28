@@ -110,6 +110,7 @@ func suggest(kind string, difficulty cascade.Difficulty, choice cascade.Choice, 
 	}
 	var able []records.Result
 	money, tokens := false, false
+	sensitive := difficulty == cascade.Sensitive // here only counts what was accepted, whatever it cost
 	for _, option := range options {
 		i := slices.IndexFunc(results, func(r records.Result) bool {
 			return r.Type == kind && r.Difficulty == difficulty && slices.Equal(r.Steps, option.Steps)
@@ -122,10 +123,10 @@ func suggest(kind string, difficulty cascade.Difficulty, choice cascade.Choice, 
 			return "", fmt.Errorf("%q has %d finished tasks, and fewer than %d are too few", option.Name, done, enough)
 		}
 		r := results[i]
-		if r.NoPrice != "" {
+		if r.NoPrice != "" && !sensitive {
 			return "", fmt.Errorf("listPrices has no %q", r.NoPrice)
 		}
-		if r.NoTokens != "" {
+		if r.NoTokens != "" && !sensitive {
 			return "", fmt.Errorf("nobody said how many tokens %q used with %q", r.NoTokens, option.Name)
 		}
 		r.Name = option.Name
@@ -134,17 +135,15 @@ func suggest(kind string, difficulty cascade.Difficulty, choice cascade.Choice, 
 			able = append(able, r)
 		}
 	}
-	if money && tokens {
+	if money && tokens && !sensitive {
 		return "", errors.New("money and subscription runs can't be compared")
 	}
 	if len(able) == 0 {
 		return "", errors.New("no option reaches the required share")
 	}
 	return slices.MinFunc(able, func(a, b records.Result) int {
-		if difficulty == cascade.Sensitive { // here price does not count, only what was accepted
-			if by := cmp.Compare(b.Share(), a.Share()); by != 0 {
-				return by
-			}
+		if sensitive {
+			return cmp.Compare(b.Share(), a.Share())
 		}
 		return cmp.Compare(each(a.Paid+a.Worth, a), each(b.Paid+b.Worth, b)) // one of the two is zero
 	}).Name, nil
