@@ -10,7 +10,6 @@ import (
 	"maps"
 	"net/http"
 	"os"
-	"path/filepath"
 	"slices"
 	"time"
 )
@@ -54,6 +53,8 @@ func updateMarket(ctx context.Context, address string, args []string, out io.Wri
 // readMarketDay returns the list to use: today's when it is good, and otherwise the last good one with the error.
 func readMarketDay(ctx context.Context, address, path string) (marketReport, map[marketModelID]marketModel, error) {
 	report := marketReport{Changes: []marketChange{}}
+	// A run that was killed while it saved leaves this file.
+	_ = os.Remove(unsavedMarketCatalog(path))
 	last, err := readMarketCatalog(path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
@@ -75,10 +76,12 @@ func readMarketDay(ctx context.Context, address, path string) (marketReport, map
 		if err := checkMarketJump(last, changes); err != nil {
 			return report, last, err
 		}
-		report.Changes = changes
 	}
 	if err := writeMarketCatalog(path, today); err != nil {
 		return report, last, err
+	}
+	if last != nil {
+		report.Changes = changes
 	}
 	report.ReadOn, report.Models = time.Now().UTC().Format(time.RFC3339), len(today)
 	return report, today, nil
@@ -133,12 +136,16 @@ func checkMarketJump(last map[marketModelID]marketModel, changes []marketChange)
 	return nil
 }
 
+// unsavedMarketCatalog is where a new list is written before it takes the place of the last one. The name is always the
+// same, so only one run at a time may use a list, and a killed run never leaves more than this one file.
+func unsavedMarketCatalog(path string) string { return path + ".new" }
+
 // writeMarketCatalog replaces the file in one step, so a stop in between leaves the last good list.
 func writeMarketCatalog(path string, catalog map[marketModelID]marketModel) error {
 	models := slices.SortedFunc(maps.Values(catalog), func(a, b marketModel) int {
 		return compareMarketModelIDs(a.marketModelID, b.marketModelID)
 	})
-	file, err := os.CreateTemp(filepath.Dir(path), ".market-*")
+	file, err := os.OpenFile(unsavedMarketCatalog(path), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}

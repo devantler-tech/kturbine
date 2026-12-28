@@ -138,3 +138,40 @@ func TestMarketUpdateStopsWithoutAListToUse(t *testing.T) {
 		}
 	}
 }
+
+func TestMarketUpdateReportsNoChangesItCouldNotSave(t *testing.T) {
+	source := newMarketSource(t)
+	first, err := source.run()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A folder with something in it, where the new list is written first, makes saving fail for every user.
+	if err := os.MkdirAll(filepath.Join(source.list+".new", "in-the-way"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	source.answer = modelsDevList(9)
+	second, err := source.run()
+	if err == nil || second.Problem == "" {
+		t.Errorf("a list that was not saved must be an error: %v, %+v", err, second)
+	}
+	if len(second.Changes) != 0 || second.ReadOn != first.ReadOn {
+		t.Errorf("the report must be about the last good list: %+v", second)
+	}
+}
+
+func TestMarketUpdateClearsWhatAKilledRunLeft(t *testing.T) {
+	source := newMarketSource(t)
+	unsaved := source.list + ".new"
+	for _, answer := range []string{modelsDevList(10), ""} {
+		if err := os.WriteFile(unsaved, []byte(`[{"provider":"half`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		source.answer = answer
+		if _, err := source.run(); (err != nil) != (answer == "") {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(unsaved); !os.IsNotExist(err) {
+			t.Errorf("the file of the killed run is still there: %v", err)
+		}
+	}
+}
