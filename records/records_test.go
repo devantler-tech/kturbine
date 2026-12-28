@@ -205,14 +205,18 @@ func TestTheOptionWithTheFewestFinishedTasksIsNext(t *testing.T) {
 		{"3", "fix", options[1], cascade.Accepted, "a"},
 		{"4", "fix", options[0], cascade.Accepted, "a"},
 	} {
-		if err := errors.Join(b.Add(cascade.Record{Task: tc.task, Type: tc.kind, Workflow: tc.option.Name, Steps: tc.option.Steps, Outcome: tc.outcome}), b.Close()); err != nil {
+		if err := errors.Join(b.Add(cascade.Record{Task: tc.task, Type: tc.kind, Difficulty: cascade.Small, Workflow: tc.option.Name, Steps: tc.option.Steps, Outcome: tc.outcome}), b.Close()); err != nil {
 			t.Fatal(err)
 		}
 		if b, err = Open(path); err != nil {
 			t.Fatal(err)
 		}
-		if got := b.Next("fix", options).Name; got != tc.next {
+		if got := b.Next("fix", cascade.Small, options).Name; got != tc.next {
 			t.Fatalf("after %d: %s is next, not %s", i, got, tc.next)
 		}
+	}
+	// What was done with small tasks is no turn for large ones.
+	if got := b.Next("fix", cascade.Large, options).Name; got != "a" {
+		t.Fatalf("%s is next for a large task", got)
 	}
 }

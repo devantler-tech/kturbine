@@ -57,8 +57,6 @@ would win while leaving work undone.
 
 - An accepted result is looked at again after 30 days. A repair is found by its title and by naming the draft or its issue, never
   by a model's opinion.
-- The time ends at a usable draft, not at a merge, and a step up after a failed try is part of it. If fewer than 9 of 10 tasks got a
-  usable draft at all, the option has no such time and can't be picked for an urgent task.
 - Waiting for a review or for a free check is part of the task's time, but no model changes it. So it is recorded apart from the
   time to a usable draft, and options are not compared by it.
 - On a subscription every run looks equally dear, whatever model and level it used. So the tokens of each attempt are recorded and
@@ -75,12 +73,11 @@ The situation then decides:
 | Situation                                                         | The option with                          |
 |-------------------------------------------------------------------|------------------------------------------|
 | **Urgent:** the task's Priority is Urgent                         | the shortest time to a usable draft      |
-| **Allowance left over:** the plan is behind its pace for the week | the most accepted results per hour       |
+| **Allowance left over:** the plan is behind its pace for the week | the highest share of accepted results    |
 | **Normal:** everything else                                       | the lowest full cost per accepted result |
 
 If several situations fit, the upper one counts. An urgent task never waits for a cheaper option, and still never gets one that isn't
-proven. What a plan has left at its reset is lost, so saving it gains nothing. What is scarce then is time, so the results per hour
-count.
+proven. What a plan has left at its reset is lost, so saving it gains nothing.
 
 **Difficulty** is read before the start, from facts a machine can check. If a fact is missing or two levels fit, the harder one counts.
 
