@@ -113,7 +113,9 @@ the settings can name them as `proven`, with today's choice first:
 ```
 
 A task of that difficulty then gets one of them, by its latest 30 results: a normal task the cheapest, an urgent one the one that is
-soonest done with nine of ten tasks, and a sensitive one the one with the most accepted results. An option with fewer than 30 results
+soonest done with nine of ten tasks, and a sensitive one the one with the most accepted results. A normal task gets the one with
+the most accepted results per hour of work if its plan would have some of its week left over. That is so if the harness said within the last three hours,
+with a line such as `[lane] the plan's week is 12.5% used and ends 2027-01-04T00:10:57Z`, that less was used than at an even pace. An option with fewer than 30 results
 can't win against today's choice, and one that falls below `accepted` is out. If all are out, the `options` take turns again.
 Each failed try moves the task one difficulty up, if something is proven there.
 
