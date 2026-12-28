@@ -1,9 +1,9 @@
 # KTurbine
 
-KTurbine is to get the most proven work out of every coding agent on [kagent](https://kagent.dev): each task gets the model and
-reasoning level that are proven for it, and proven means that the results were accepted.
+KTurbine is to get the most proven work out of every coding agent on [kagent](https://kagent.dev): each task gets the provider, the
+model, the reasoning level and the way of paying that are proven for it. Proven means that the results were accepted.
 
-**Where it is going:** a harness inside each agent's run, and a scoreboard outside the runs.
+**Where it is going:** a choice before each task, a harness inside each agent's run, and a scoreboard outside the runs.
 [The direction](docs/design.md#direction) says why, and [the plan](https://github.com/devantler-tech/kturbine/issues/14) has the steps.
 
 **What it does today:** it is a program beside the agents. It gives a task to a kagent agent, runs the repository's own checks on the
