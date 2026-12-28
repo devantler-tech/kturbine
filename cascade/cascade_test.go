@@ -14,7 +14,6 @@ import (
 )
 
 type fakeRunner struct {
-	week     *Week
 	ledger   *budget.Ledger
 	cost     map[string]budget.Micro
 	fail     map[string]error
@@ -29,7 +28,7 @@ func (f *fakeRunner) Run(_ context.Context, run string, step Step, task Task, ev
 		return "", nil, err
 	}
 	_, err := f.ledger.Reserve(run, step.Lane, f.cost[step.Lane])
-	return step.Lane, &Tokens{Output: int64(len(step.Lane)), Week: f.week}, err
+	return step.Lane, &Tokens{Output: int64(len(step.Lane))}, err
 }
 
 type fakeGate struct {
@@ -470,17 +469,4 @@ type losing struct {
 func (l losing) Run(ctx context.Context, run string, step Step, task Task, evidence string) (string, *Tokens, error) {
 	defer l.then()
 	return l.Runner.Run(ctx, run, step, task, evidence)
-}
-
-func TestAFigureOfTheWeekHasTheTimeItWasSeen(t *testing.T) {
-	ledger, log, now := testLedger(t), saved{}, time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
-	engine := Engine{Runner: &fakeRunner{ledger: ledger, week: &Week{Used: 1}}, Gate: fakeGate{passes: map[string]bool{"a": true}}, Claim: claim, Free: free, Ledger: ledger, Save: log.save,
-		Now: func() time.Time { now = now.Add(time.Hour); return now }, Discard: free, Untouched: untouched, Renew: free, Publish: publish}
-	record, err := engine.Run(t.Context(), Task{ID: "o/r#1"}, Workflow{Name: "w", Steps: []Step{{Lane: "a"}}})
-	if err != nil || len(record.Attempts) != 1 {
-		t.Fatal(record, err)
-	}
-	if seen := record.Attempts[0].Tokens.Week.Seen; !seen.After(record.Time.Add(time.Hour)) {
-		t.Fatalf("seen at %s, but the run began at %s", seen, record.Time)
-	}
 }

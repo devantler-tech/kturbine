@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/devantler-tech/kturbine/cascade"
 )
@@ -35,7 +34,6 @@ var (
 	why    = regexp.MustCompile(` \(.*\)$`)
 	level  = regexp.MustCompile(`(?m)^\[lane\] this turn ran at (.+) effort$`)
 	count  = regexp.MustCompile(`(?m)^\[lane\] this turn used (\d+) input, (\d+) cached, (\d+) written, (\d+) output tokens$`)
-	week   = regexp.MustCompile(`(?m)^\[lane\] the plan's week is (\d+(?:\.\d+)?)% used and ends (\S+)$`)
 	// A provider may answer with the dated name of the same model.
 	dated = regexp.MustCompile(`^-(\d{8}|\d{4}-\d{2}-\d{2})$`)
 )
@@ -132,22 +130,7 @@ func (t a2aTask) tokens() *cascade.Tokens {
 			return nil
 		}
 	}
-	return &cascade.Tokens{Input: n[0], Cached: n[1], Written: n[2], Output: n[3], Week: t.week()}
-}
-
-// week returns what the harness says is used of the plan's week, or nothing if it does not say it
-// exactly once. An agent that adds such a line only hides the figure.
-func (t a2aTask) week() *cascade.Week {
-	lines := week.FindAllStringSubmatch(t.said(), -1)
-	if len(lines) != 1 {
-		return nil
-	}
-	used, err := strconv.ParseFloat(lines[0][1], 64)
-	resets, late := time.Parse(time.RFC3339, lines[0][2])
-	if err != nil || late != nil || used > 100 {
-		return nil
-	}
-	return &cascade.Week{Used: used, Resets: resets}
+	return &cascade.Tokens{Input: n[0], Cached: n[1], Written: n[2], Output: n[3]}
 }
 
 // models lists what the harness says has answered so far.
