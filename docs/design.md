@@ -82,7 +82,8 @@ would win while leaving work undone.
 - An accepted result is looked at again after 30 days. A repair is found by its title and by naming the draft or its issue, never
   by a model's opinion.
 - The time ends at a usable draft, not at a merge, and a step up after a failed try is part of it. If fewer than 9 of 10 tasks got a
-  usable draft at all, the option has no such time and can't be picked for an urgent task.
+  usable draft at all, the option has no such time and can't be picked for an urgent task. If no proven option has one, the
+  task counts as normal, because a proven option is still better than an unproven one.
 - Waiting for a review or for a free check is part of the task's time, but no model changes it. So it is recorded apart from the
   time to a usable draft, and options are not compared by it.
 - On a subscription every run looks equally dear, whatever model and level it used. So the tokens of each attempt are recorded and
