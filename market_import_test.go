@@ -11,9 +11,10 @@ import (
 func TestMarketImportFeedsMarketChanges(t *testing.T) {
 	dir := t.TempDir()
 	const source = `{
-		"second": {"id":"second","models":{"other":{"id":"other","reasoning":true}}},
+		"second": {"id":"second","models":{"other":{"id":"other","reasoning":false}}},
 		"first": {"id":"first","api":"https://example.invalid","models":{
 			"vendor/example": {"id":"vendor/example","cost":{"input":0,"output":2,"cache_read":0.25,"cache_write":0.5},
+				"tool_call":true,"reasoning":true,"limit":{"context":64000},
 				"reasoning_options":[{"type":"toggle"},{"type":"effort","values":["low",null,"high","low"]}]}
 		}}
 	}`
@@ -41,9 +42,16 @@ func TestMarketImportFeedsMarketChanges(t *testing.T) {
 	if !slices.Equal(first.ReasoningLevels, []string{"high", "low"}) || first.RetireOn != "" {
 		t.Errorf("unexpected reasoning or retirement data: %+v", first)
 	}
+	if first.ToolCalling == nil || !*first.ToolCalling || first.Reasoning == nil || !*first.Reasoning ||
+		first.ContextTokens == nil || *first.ContextTokens != 64000 {
+		t.Errorf("did not preserve the published capability fields: %+v", first)
+	}
 	second, ok := catalog[marketModelID{Provider: "second", Model: "other"}]
 	if !ok || len(second.Prices) != 0 || len(second.ReasoningLevels) != 0 {
 		t.Errorf("a model without published prices or levels should still be present: %+v", second)
+	}
+	if second.ToolCalling != nil || second.Reasoning == nil || *second.Reasoning || second.ContextTokens != nil {
+		t.Errorf("missing fields did not stay unknown: %+v", second)
 	}
 	var out bytes.Buffer
 	if err := command(t.Context(), []string{"market-changes", before, after}, &out, nil); err != nil {
@@ -71,6 +79,7 @@ func TestMarketImportRefusesInvalidSource(t *testing.T) {
 		{"mismatched model", `{"a":{"id":"a","models":{"m":{"id":"other"}}}}`},
 		{"incomplete cost", `{"a":{"id":"a","models":{"m":{"id":"m","cost":{"output":1}}}}}`},
 		{"negative price", `{"a":{"id":"a","models":{"m":{"id":"m","cost":{"input":0,"output":-1}}}}}`},
+		{"invalid context", `{"a":{"id":"a","models":{"m":{"id":"m","limit":{"context":0}}}}}`},
 		{"invalid reasoning level", `{"a":{"id":"a","models":{"m":{"id":"m","reasoning_options":[{"type":"effort","values":[" "]}]}}}}`},
 	} {
 		t.Run(trial.name, func(t *testing.T) {
@@ -89,10 +98,10 @@ func TestMarketImportRefusesInvalidSource(t *testing.T) {
 func TestOpenRouterImportFeedsMarketChanges(t *testing.T) {
 	dir := t.TempDir()
 	const source = `{"data":[
-		{"id":"vendor/model:free","pricing":{"prompt":"0","completion":"0"}},
+		{"id":"vendor/model:free","pricing":{"prompt":"0","completion":"0"},"supported_parameters":[]},
 		{"id":"vendor/model","pricing":{"prompt":"0.0000025","completion":"0.00001",
 			"input_cache_read":"0.0000005","input_cache_write":"0.00000125","request":"0.01"},
-			"supported_parameters":["reasoning"],"expiration_date":"2027-01-31T12:00:00Z"},
+			"supported_parameters":["tools","include_reasoning"],"context_length":128000,"expiration_date":"2027-01-31T12:00:00Z"},
 		{"id":"openrouter/auto","pricing":{"prompt":"-1","completion":"-1"}}
 	],"links":{"next":null}}`
 	importCatalog := func(name, contents string) string {
@@ -119,13 +128,23 @@ func TestOpenRouterImportFeedsMarketChanges(t *testing.T) {
 	if len(model.Prices) != 4 || len(model.ReasoningLevels) != 0 || model.RetireOn != "2027-01-31" {
 		t.Errorf("unexpected observations: %+v", model)
 	}
+	if model.ToolCalling == nil || !*model.ToolCalling || model.Reasoning == nil || !*model.Reasoning ||
+		model.ContextTokens == nil || *model.ContextTokens != 128000 {
+		t.Errorf("did not preserve the advertised capabilities: %+v", model)
+	}
 	free := catalog[marketModelID{Provider: "openrouter", Model: "vendor/model:free"}]
 	if price := free.Prices["input"]; price == nil || *price != 0 || len(free.Prices) != 2 {
 		t.Errorf("free variant should keep explicit zero prices: %+v", free)
 	}
+	if free.ToolCalling == nil || *free.ToolCalling || free.Reasoning == nil || *free.Reasoning || free.ContextTokens != nil {
+		t.Errorf("a published empty parameter list advertises neither capability: %+v", free)
+	}
 	dynamic, ok := catalog[marketModelID{Provider: "openrouter", Model: "openrouter/auto"}]
 	if !ok || len(dynamic.Prices) != 0 {
 		t.Errorf("dynamic router should have no fixed prices: %+v", dynamic)
+	}
+	if dynamic.ToolCalling != nil || dynamic.Reasoning != nil || dynamic.ContextTokens != nil {
+		t.Errorf("a missing parameter list supplies no capability observations: %+v", dynamic)
 	}
 	var out bytes.Buffer
 	if err := command(t.Context(), []string{"market-changes", before, after}, &out, nil); err != nil {
@@ -153,6 +172,8 @@ func TestOpenRouterImportRefusesInvalidSnapshot(t *testing.T) {
 		{"missing price", `{"data":[{"id":"vendor/model","pricing":{"prompt":"0"}}]}`, "prompt and completion"},
 		{"mixed dynamic price", `{"data":[{"id":"vendor/model","pricing":{"prompt":"-1","completion":"0"}}]}`, "invalid public price"},
 		{"invalid price", `{"data":[{"id":"vendor/model","pricing":{"prompt":"NaN","completion":"0"}}]}`, "invalid public price"},
+		{"invalid context", `{"data":[{"id":"vendor/model","pricing":{"prompt":"0","completion":"0"},"context_length":-1}]}`, "contextTokens"},
+		{"invalid parameter", `{"data":[{"id":"vendor/model","pricing":{"prompt":"0","completion":"0"},"supported_parameters":[null]}]}`, "supported parameters"},
 		{"invalid retirement", `{"data":[{"id":"vendor/model","pricing":{"prompt":"0","completion":"0"},"expiration_date":"2027-02-31"}]}`, "retireOn"},
 	} {
 		t.Run(trial.name, func(t *testing.T) {

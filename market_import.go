@@ -15,14 +15,19 @@ type modelsDevProvider struct {
 }
 
 type modelsDevModel struct {
-	ID   string `json:"id"`
+	ID          string `json:"id"`
+	ToolCalling *bool  `json:"tool_call"`
+	Reasoning   *bool  `json:"reasoning"`
+	Limit       struct {
+		Context *int `json:"context"`
+	} `json:"limit"`
 	Cost *struct {
 		Input      *float64 `json:"input"`
 		Output     *float64 `json:"output"`
 		CacheRead  *float64 `json:"cache_read"`
 		CacheWrite *float64 `json:"cache_write"`
 	} `json:"cost"`
-	Reasoning []struct {
+	ReasoningOptions []struct {
 		Type   string    `json:"type"`
 		Values []*string `json:"values"`
 	} `json:"reasoning_options"`
@@ -78,7 +83,12 @@ func importModelsDev(file io.Reader) ([]marketModel, error) {
 }
 
 func (source modelsDevModel) marketModel(id marketModelID) (marketModel, error) {
-	model := marketModel{marketModelID: id}
+	model := marketModel{
+		marketModelID: id,
+		ToolCalling:   source.ToolCalling,
+		Reasoning:     source.Reasoning,
+		ContextTokens: source.Limit.Context,
+	}
 	if !marketName(id.Model) || id.Model != source.ID {
 		return model, errors.New("model ID does not match the catalog key")
 	}
@@ -94,7 +104,7 @@ func (source modelsDevModel) marketModel(id marketModelID) (marketModel, error) 
 			model.Prices["written"] = source.Cost.CacheWrite
 		}
 	}
-	for _, option := range source.Reasoning {
+	for _, option := range source.ReasoningOptions {
 		if option.Type != "effort" {
 			continue
 		}

@@ -22,6 +22,9 @@ type marketModel struct {
 	Prices          map[string]*float64 `json:"prices,omitempty"`
 	ReasoningLevels []string            `json:"reasoningLevels,omitempty"`
 	RetireOn        string              `json:"retireOn,omitempty"`
+	ToolCalling     *bool               `json:"toolCalling,omitempty"`
+	Reasoning       *bool               `json:"reasoning,omitempty"`
+	ContextTokens   *int                `json:"contextTokens,omitempty"`
 }
 
 type marketChange struct {
@@ -77,6 +80,9 @@ func marketName(name string) bool {
 }
 
 func checkMarketModel(model marketModel) error {
+	if model.ContextTokens != nil && *model.ContextTokens <= 0 {
+		return errors.New("contextTokens must be positive when supplied")
+	}
 	for kind, price := range model.Prices {
 		switch kind {
 		case "input", "cached", "written", "output":
@@ -119,6 +125,15 @@ func compareMarketCatalogs(before, after map[marketModelID]marketModel) []market
 		if previous.RetireOn != current.RetireOn {
 			changed = append(changed, "retireOn")
 		}
+		if !equalObservation(previous.ToolCalling, current.ToolCalling) {
+			changed = append(changed, "toolCalling")
+		}
+		if !equalObservation(previous.Reasoning, current.Reasoning) {
+			changed = append(changed, "reasoning")
+		}
+		if !equalObservation(previous.ContextTokens, current.ContextTokens) {
+			changed = append(changed, "contextTokens")
+		}
 		if len(changed) != 0 {
 			changes = append(changes, marketChange{id, changed, &previous, &current})
 		}
@@ -132,6 +147,10 @@ func compareMarketCatalogs(before, after map[marketModelID]marketModel) []market
 		return compareMarketModelIDs(a.marketModelID, b.marketModelID)
 	})
 	return changes
+}
+
+func equalObservation[T comparable](left, right *T) bool {
+	return left == right || left != nil && right != nil && *left == *right
 }
 
 func compareMarketModelIDs(a, b marketModelID) int {
