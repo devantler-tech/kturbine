@@ -50,7 +50,7 @@ func (c *config) report(out io.Writer) error {
 			done = r.NineOfTen.Round(time.Second).String()
 		}
 		name := r.Name
-		if !slices.ContainsFunc(c.Workflows[r.Type].Options, func(o cascade.Workflow) bool { return slices.Equal(o.Steps, r.Steps) }) {
+		if !slices.ContainsFunc(slices.Concat(c.Workflows[r.Type].Options, c.Workflows[r.Type].Proven[r.Difficulty]), func(o cascade.Workflow) bool { return slices.Equal(o.Steps, r.Steps) }) {
 			name += " (not in the settings)"
 		}
 		_, _ = fmt.Fprintf(table, "%s\t%s\t%s\t%d\t%s\t%d\t%s\t%s\t%s\t%s\t%d\t%d\t%d\t%d\t%s\n",
@@ -98,14 +98,19 @@ func each(cost budget.Micro, r records.Result) budget.Micro {
 }
 
 // suggest names the cheapest option that reaches the required share, or says why none. For
-// sensitive tasks it names the one with the highest share.
+// sensitive tasks it names the one with the highest share. Where options are proven, only they get
+// tasks, so only they are compared.
 func suggest(kind string, difficulty cascade.Difficulty, choice cascade.Choice, results []records.Result) (string, error) {
-	if len(choice.Options) < 2 {
+	options := choice.Options
+	if proven := choice.Proven[difficulty]; len(proven) > 0 {
+		options = proven
+	}
+	if len(options) < 2 {
 		return "", errors.New("there is only one option")
 	}
 	var able []records.Result
 	money, tokens := false, false
-	for _, option := range choice.Options {
+	for _, option := range options {
 		i := slices.IndexFunc(results, func(r records.Result) bool {
 			return r.Type == kind && r.Difficulty == difficulty && slices.Equal(r.Steps, option.Steps)
 		})
