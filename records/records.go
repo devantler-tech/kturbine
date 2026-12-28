@@ -261,24 +261,3 @@ func (b *Book) Failed(task string) (times int) {
 	}
 	return times
 }
-
-// fresh is how long a figure of a plan's week is used. Other work on the plan goes on meanwhile.
-const fresh = 3 * time.Hour
-
-// Behind says whether the latest figure of a lane's plan is fresh and behind an even pace.
-func (b *Book) Behind(lane string, now time.Time) bool {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	for _, l := range slices.Backward(b.lines) {
-		if l.Run == nil {
-			continue
-		}
-		for _, a := range slices.Backward(l.Run.Attempts) {
-			if a.Step.Lane == lane && a.Tokens != nil && a.Tokens.Week != nil {
-				w := a.Tokens.Week
-				return now.Sub(w.Seen) <= fresh && w.Resets.After(now) && w.Behind()
-			}
-		}
-	}
-	return false
-}

@@ -570,9 +570,7 @@ func (c *config) run(ctx context.Context, out io.Writer, plans map[string]checks
 		return err
 	}
 	task.Prompt += work.Instructions
-	var option cascade.Workflow
-	option, task.Spare = c.pick(book, *task, time.Now())
-	record, err := engine.Run(ctx, *task, option)
+	record, err := engine.Run(ctx, *task, c.pick(book, *task))
 	if errors.Is(err, cascade.ErrStillRunning) || errors.Is(err, cascade.ErrUnsettled) {
 		left := insist(ctx, finish)
 		if err = errors.Join(err, left); left == nil {
