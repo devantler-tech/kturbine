@@ -2,7 +2,6 @@ package main
 
 import (
 	"cmp"
-	"math"
 	"slices"
 	"time"
 
@@ -60,17 +59,18 @@ func best(proven []cascade.Workflow, accepted float64, difficulty cascade.Diffic
 	by := func(a, b able) int {
 		return cmp.Compare(each(a.Paid+a.Worth, a.Result), each(b.Paid+b.Worth, b.Result))
 	}
+	rich := func(a able) bool { return a.PerHour() > 0 && spare(a.Workflow) }
 	switch money := good[0].Paid > 0; {
 	case difficulty == cascade.Sensitive || task.Difficulty == cascade.Sensitive:
 		by = share
-	case task.Urgent:
-		// An option with fewer than nine of ten done has no such time, so it comes last.
-		done := func(a able) time.Duration { return cmp.Or(a.NineOfTen, math.MaxInt64) }
-		by = func(a, b able) int { return cmp.Or(cmp.Compare(done(a), done(b)), share(a, b)) }
-	case slices.ContainsFunc(good, func(a able) bool { return spare(a.Workflow) }):
-		// What a plan has left at its reset is lost, so of those with some left the best one goes.
-		good = slices.DeleteFunc(good, func(a able) bool { return !spare(a.Workflow) })
-		by, spared = share, true
+	case task.Urgent && slices.ContainsFunc(good, func(a able) bool { return a.NineOfTen > 0 }):
+		// An option with fewer than nine of ten done has no such time, so it is out.
+		good = slices.DeleteFunc(good, func(a able) bool { return a.NineOfTen == 0 })
+		by = func(a, b able) int { return cmp.Or(cmp.Compare(a.NineOfTen, b.NineOfTen), share(a, b)) }
+	case slices.ContainsFunc(good, rich):
+		// What a plan has left at its reset is lost, so time is what is scarce, and not tokens.
+		good, spared = slices.DeleteFunc(good, func(a able) bool { return !rich(a) }), true
+		by = func(a, b able) int { return cmp.Or(cmp.Compare(b.PerHour(), a.PerHour()), share(a, b)) }
 	case slices.ContainsFunc(good, func(a able) bool {
 		return a.NoPrice != "" || a.NoTokens != "" || (a.Paid > 0) != money || a.Paid > 0 && a.Runs > 0
 	}):
