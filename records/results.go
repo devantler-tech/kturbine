@@ -24,11 +24,13 @@ func (p Prices) Worth(t cascade.Tokens) budget.Micro {
 	return budget.Micro(float64(t.Input)*p.Input + float64(t.Cached)*p.Cached + float64(t.Written)*p.Written + float64(t.Output)*p.Output)
 }
 
-// Result is what one option, a workflow with these steps, did for one type of task.
+// Result is what one option, a workflow with these steps, did for one type of task and one difficulty.
+// What it did with small tasks says nothing about large ones.
 type Result struct {
-	Type  string
-	Name  string // the last one it had
-	Steps []cascade.Step
+	Type       string
+	Difficulty cascade.Difficulty
+	Name       string // the last one it had
+	Steps      []cascade.Step
 	// Finished counts the tasks whose result is known, and Accepted those with a draft
 	// that was kept. All failed tries of a finished task count in what follows.
 	Finished, Accepted int
@@ -56,7 +58,7 @@ type Result struct {
 // Share is the part of the finished tasks that was accepted.
 func (r Result) Share() float64 { return float64(r.Accepted) / float64(max(r.Finished, 1)) }
 
-// Results sums the real work up by type and option.
+// Results sums the real work up by type, difficulty and option.
 func (b *Book) Results(prices map[string]Prices) []Result {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -73,10 +75,12 @@ func (b *Book) Results(prices map[string]Prices) []Result {
 		if run == nil || run.Repeat != "" || run.Outcome == cascade.Started {
 			continue
 		}
-		i := slices.IndexFunc(all, func(r *Result) bool { return r.Type == run.Type && slices.Equal(r.Steps, run.Steps) })
+		i := slices.IndexFunc(all, func(r *Result) bool {
+			return r.Type == run.Type && r.Difficulty == run.Difficulty && slices.Equal(r.Steps, run.Steps)
+		})
 		if i < 0 {
 			i = len(all)
-			all = append(all, &Result{Type: run.Type, Steps: run.Steps, dearest: map[cascade.Step]budget.Micro{}, silent: map[cascade.Step]int{}})
+			all = append(all, &Result{Type: run.Type, Difficulty: run.Difficulty, Steps: run.Steps, dearest: map[cascade.Step]budget.Micro{}, silent: map[cascade.Step]int{}})
 			tasks[all[i]] = map[string][]cascade.Record{}
 		}
 		r := all[i]
@@ -113,7 +117,9 @@ func (b *Book) Results(prices map[string]Prices) []Result {
 		r.dearest, r.silent, r.times = nil, nil, nil
 		sums = append(sums, *r)
 	}
-	slices.SortStableFunc(sums, func(a, b Result) int { return cmp.Compare(a.Type, b.Type) })
+	slices.SortStableFunc(sums, func(a, b Result) int {
+		return cmp.Or(cmp.Compare(a.Type, b.Type), cmp.Compare(a.Difficulty, b.Difficulty))
+	})
 	return sums
 }
 

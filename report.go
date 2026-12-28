@@ -27,7 +27,7 @@ func (c *config) report(out io.Writer) error {
 	}
 	results := book.Results(c.ListPrices)
 	table := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	_, _ = fmt.Fprintln(table, "TYPE\tOPTION\tFINISHED\tACCEPTED\tRUNS\tPER ACCEPTED: RUNS\tLIST PRICE\tPAID\t9 OF 10 DONE IN\tUNMEASURED\tWAITING\tHELD\tLOST\tSTEPS")
+	_, _ = fmt.Fprintln(table, "TYPE\tDIFFICULTY\tOPTION\tFINISHED\tACCEPTED\tRUNS\tPER ACCEPTED: RUNS\tLIST PRICE\tPAID\t9 OF 10 DONE IN\tUNMEASURED\tWAITING\tHELD\tLOST\tSTEPS")
 	for _, r := range results {
 		runs, worth, paid := "-", "-", "-"
 		if r.Accepted > 0 {
@@ -53,8 +53,8 @@ func (c *config) report(out io.Writer) error {
 		if !slices.ContainsFunc(c.Workflows[r.Type].Options, func(o cascade.Workflow) bool { return slices.Equal(o.Steps, r.Steps) }) {
 			name += " (not in the settings)"
 		}
-		_, _ = fmt.Fprintf(table, "%s\t%s\t%d\t%s\t%d\t%s\t%s\t%s\t%s\t%d\t%d\t%d\t%d\t%s\n",
-			r.Type, name, r.Finished, share, r.Runs, runs, worth, paid, done, r.Unmeasured, r.Waiting, r.Held, r.Lost, steps(r.Steps))
+		_, _ = fmt.Fprintf(table, "%s\t%s\t%s\t%d\t%s\t%d\t%s\t%s\t%s\t%s\t%d\t%d\t%d\t%d\t%s\n",
+			r.Type, cmp.Or(r.Difficulty, "-"), name, r.Finished, share, r.Runs, runs, worth, paid, done, r.Unmeasured, r.Waiting, r.Held, r.Lost, steps(r.Steps))
 	}
 	if err := table.Flush(); err != nil {
 		return err
@@ -65,13 +65,20 @@ func (c *config) report(out io.Writer) error {
 	}
 	slices.Sort(kinds)
 	for _, kind := range kinds {
-		best, why := suggest(kind, c.Workflows[kind], results)
-		line := fmt.Sprintf("%s: suggests %q, the cheapest option that reaches %.0f%%.", kind, best, 100*c.Workflows[kind].Accepted)
-		if why != nil {
-			line = fmt.Sprintf("%s: no suggestion, %v.", kind, why)
-		}
-		if _, err := fmt.Fprintf(out, "\n%s\n", line); err != nil {
-			return err
+		for _, difficulty := range difficulties(kind, results) {
+			name := strings.TrimSpace(kind + " " + string(difficulty))
+			best, why := suggest(kind, difficulty, c.Workflows[kind], results)
+			which := "cheapest option"
+			if difficulty == cascade.Sensitive {
+				which = "option with the most accepted results"
+			}
+			line := fmt.Sprintf("%s: suggests %q, the %s that reaches %.0f%%.", name, best, which, 100*c.Workflows[kind].Accepted)
+			if why != nil {
+				line = fmt.Sprintf("%s: no suggestion, %v.", name, why)
+			}
+			if _, err := fmt.Fprintf(out, "\n%s\n", line); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -90,15 +97,18 @@ func each(cost budget.Micro, r records.Result) budget.Micro {
 	return cost / budget.Micro(r.Accepted)
 }
 
-// suggest names the cheapest option that reaches the required share, or says why none.
-func suggest(kind string, choice cascade.Choice, results []records.Result) (string, error) {
+// suggest names the cheapest option that reaches the required share, or says why none. For
+// sensitive tasks it names the one with the highest share.
+func suggest(kind string, difficulty cascade.Difficulty, choice cascade.Choice, results []records.Result) (string, error) {
 	if len(choice.Options) < 2 {
 		return "", errors.New("there is only one option")
 	}
 	var able []records.Result
 	money, tokens := false, false
 	for _, option := range choice.Options {
-		i := slices.IndexFunc(results, func(r records.Result) bool { return r.Type == kind && slices.Equal(r.Steps, option.Steps) })
+		i := slices.IndexFunc(results, func(r records.Result) bool {
+			return r.Type == kind && r.Difficulty == difficulty && slices.Equal(r.Steps, option.Steps)
+		})
 		if i < 0 || results[i].Finished < enough {
 			done := 0
 			if i >= 0 {
@@ -126,6 +136,25 @@ func suggest(kind string, choice cascade.Choice, results []records.Result) (stri
 		return "", errors.New("no option reaches the required share")
 	}
 	return slices.MinFunc(able, func(a, b records.Result) int {
+		if difficulty == cascade.Sensitive { // here price does not count, only what was accepted
+			if by := cmp.Compare(b.Share(), a.Share()); by != 0 {
+				return by
+			}
+		}
 		return cmp.Compare(each(a.Paid+a.Worth, a), each(b.Paid+b.Worth, b)) // one of the two is zero
 	}).Name, nil
+}
+
+// difficulties lists those with a result for this type of task, or a single empty one.
+func difficulties(kind string, results []records.Result) []cascade.Difficulty {
+	var all []cascade.Difficulty
+	for _, r := range results {
+		if r.Type == kind && !slices.Contains(all, r.Difficulty) {
+			all = append(all, r.Difficulty)
+		}
+	}
+	if len(all) == 0 {
+		return []cascade.Difficulty{""}
+	}
+	return all
 }
