@@ -441,7 +441,8 @@ func (c *config) judge(ctx context.Context, out io.Writer, now func() time.Time)
 		if fate == "" {
 			continue
 		}
-		if failed := book.Judge(records.Verdict{Time: at.UTC(), Pull: d.Pull, Fate: fate}); failed != nil {
+		verdict := records.Verdict{Time: at.UTC(), Pull: d.Pull, Fate: fate, RuleVersion: draft.FateRuleVersion}
+		if failed := book.Judge(verdict); failed != nil {
 			return errors.Join(err, failed)
 		}
 		if _, failed := fmt.Fprintln(out, d.Pull, fate); failed != nil {

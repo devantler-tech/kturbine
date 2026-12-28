@@ -241,8 +241,9 @@ verdict gets better, the switch waits until the reason is known.
 
 - Every wrong verdict that is found becomes a known case, so the same mistake can't come back. The second look finds faults in the
   rules. It never corrects a single verdict, because then a model's opinion would decide.
-- The measure has a version, and every verdict names it. A new version runs beside the old one on the same results. It takes over
-  only if it makes fewer mistakes on the known cases and on the results that were read again.
+- Newly recorded draft verdicts carry the judge's rule version. Earlier verdicts have no recorded version. A new version runs
+  beside the old one on the same results. It takes over only if it makes fewer mistakes on the known cases and on the results
+  that were read again.
 - Then the last results are judged again with the new version. A switch it wouldn't have made is tested again.
 - The measure never changes during a comparison, and never together with an option.
 - A minimum, such as 24 of 30, can go up with a reviewed change. It goes down only when the maintainer says so.

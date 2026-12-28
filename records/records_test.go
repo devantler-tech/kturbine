@@ -89,7 +89,15 @@ func TestResultsSurviveARestart(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, v := range []Verdict{{time.Unix(2, 0), "o/r#1", Closed}, {time.Unix(1, 0), "o/r#1", Repaired}, {time.Unix(2, 0), "o/r#3", Repaired}, {time.Unix(1, 0), "", Kept}, {time.Unix(1, 0), "o/r#9", Kept}, {time.Unix(1, 0), "o/r#4", "fine"}, {time.Time{}, "o/r#4", Kept}} {
+	for _, v := range []Verdict{
+		{Time: time.Unix(2, 0), Pull: "o/r#1", Fate: Closed},
+		{Time: time.Unix(1, 0), Pull: "o/r#1", Fate: Repaired},
+		{Time: time.Unix(2, 0), Pull: "o/r#3", Fate: Repaired},
+		{Time: time.Unix(1, 0), Fate: Kept},
+		{Time: time.Unix(1, 0), Pull: "o/r#9", Fate: Kept},
+		{Time: time.Unix(1, 0), Pull: "o/r#4", Fate: "fine"},
+		{Pull: "o/r#4", Fate: Kept},
+	} {
 		if b.Judge(v) == nil {
 			t.Fatalf("took %+v", v)
 		}
