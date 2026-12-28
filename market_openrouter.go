@@ -6,13 +6,16 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"slices"
 	"time"
 )
 
 type openRouterModel struct {
-	ID         string `json:"id"`
-	Expiration string `json:"expiration_date"`
-	Pricing    struct {
+	ID                  string   `json:"id"`
+	Expiration          string   `json:"expiration_date"`
+	ContextLength       *int     `json:"context_length"`
+	SupportedParameters []string `json:"supported_parameters"`
+	Pricing             struct {
 		Prompt          *string `json:"prompt"`
 		Completion      *string `json:"completion"`
 		InputCacheRead  *string `json:"input_cache_read"`
@@ -57,6 +60,19 @@ func (source openRouterModel) marketModel() (marketModel, error) {
 	model := marketModel{
 		marketModelID: marketModelID{Provider: "openrouter", Model: source.ID},
 		RetireOn:      source.Expiration,
+		ContextTokens: source.ContextLength,
+	}
+	if source.SupportedParameters != nil {
+		for _, parameter := range source.SupportedParameters {
+			if !marketName(parameter) {
+				return model, errors.New("supported parameters must be nonempty names")
+			}
+		}
+		tools := slices.Contains(source.SupportedParameters, "tools")
+		reasoning := slices.Contains(source.SupportedParameters, "reasoning") ||
+			slices.Contains(source.SupportedParameters, "include_reasoning")
+		model.ToolCalling = &tools
+		model.Reasoning = &reasoning
 	}
 	if expiration, err := time.Parse(time.RFC3339, source.Expiration); err == nil {
 		model.RetireOn = expiration.Format(time.DateOnly)

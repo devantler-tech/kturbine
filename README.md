@@ -63,19 +63,21 @@ kturbine market-changes before.json after.json     # compares two saved public m
 ```
 
 The market report reads two JSON arrays of model entries. Each entry has a `provider` and `model`.
-Optional fields are `prices` (public US dollars per million tokens, keyed by `input`, `cached`, `written`
+Optional fields include `prices` (public US dollars per million tokens, keyed by `input`, `cached`, `written`
 or `output`), `reasoningLevels` (an array of names), and `retireOn` (a date such as `2027-01-31`).
-Leave an unknown price out and supply zero for a published zero price.
+The importers also record advertised `toolCalling`, `reasoning`, and `contextTokens` when the source provides them.
+An omitted field stays unknown. An explicit false capability or zero price keeps its published meaning.
 The report lists new entries, observed field changes and entries missing from the newer file. A missing
 entry calls for a source check. A provider's stated retirement date is a separate field.
 The command reads both files before reporting and leaves engine settings and the saved catalogs untouched.
 
 `market-import` writes that array to standard output. A saved [models.dev v1 catalog](https://github.com/anomalyco/models.dev#api-reference)
-supplies published text token prices and named reasoning effort levels. Supply a complete, unfiltered
+supplies published text token prices, named reasoning effort levels, capability flags and context limits. Supply a complete, unfiltered
 snapshot for each day, and import both snapshots from the same source before comparing them.
 
 A saved [OpenRouter model list](https://openrouter.ai/docs/guides/overview/models) supplies base text
-token prices and listed deprecation dates. The importer keeps OpenRouter's full model IDs under the
+token prices, listed deprecation dates and context limits. Its supported parameter list supplies the capability claims.
+The importer keeps OpenRouter's full model IDs under the
 `openrouter` provider, so its prices and variants stay separate from the model maker's own rates.
 Dynamic prices and unnamed reasoning levels stay unknown. Prices for other units and conditional
 price overrides are outside the comparison.
