@@ -21,6 +21,7 @@ type marketModel struct {
 	marketModelID
 	Prices          map[string]*float64 `json:"prices,omitempty"`
 	ReasoningLevels []string            `json:"reasoningLevels,omitempty"`
+	ReleasedOn      string              `json:"releasedOn,omitempty"`
 	RetireOn        string              `json:"retireOn,omitempty"`
 	ToolCalling     *bool               `json:"toolCalling,omitempty"`
 	Reasoning       *bool               `json:"reasoning,omitempty"`
@@ -96,6 +97,9 @@ func checkMarketModel(model marketModel) error {
 		if !marketName(level) {
 			return errors.New("reasoning levels must be nonempty names")
 		}
+	}
+	if model.ReleasedOn != marketReleaseDate(model.ReleasedOn) {
+		return errors.New("releasedOn must be a day or a month, as in YYYY-MM-DD or YYYY-MM")
 	}
 	if model.RetireOn != "" {
 		if _, err := time.Parse(time.DateOnly, model.RetireOn); err != nil {

@@ -1,0 +1,234 @@
+package main
+
+import (
+	"cmp"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"time"
+)
+
+// marketRules are the reviewed settings that pick what to test. Nothing read from a catalog changes them.
+type marketRules struct {
+	// InUse names the models that do real work today.
+	InUse []marketModelID `json:"inUse"`
+	// Avoid names what isn't used. An entry without a model stands for the whole provider.
+	Avoid []marketModelID `json:"avoid"`
+	// Plans names providers that a plan we have covers. Their terms and data handling are reviewed.
+	Plans []string `json:"plans"`
+	// Reviewed names other providers whose terms and data handling are reviewed and accepted.
+	Reviewed []string `json:"reviewed"`
+	// ContextTokens is the smallest context our tasks fit in.
+	ContextTokens int `json:"contextTokens"`
+	// Tokens is a typical task's use of each kind: input, cached, written and output.
+	Tokens map[string]float64 `json:"tokens"`
+	// Saving is the smallest share an option has to be cheaper by, such as 0.2.
+	Saving float64 `json:"saving"`
+}
+
+type marketCandidate struct {
+	marketModelID
+	Reasons []string `json:"reasons"`
+	Needs   []string `json:"needs,omitempty"`
+
+	successor bool
+	share     float64
+}
+
+type marketChoice struct {
+	Warnings  []string          `json:"warnings"`
+	Test      []marketCandidate `json:"test"`
+	Recommend []marketCandidate `json:"recommend"`
+	Rejected  []marketCandidate `json:"rejected"`
+}
+
+// marketOption is a model with what a typical task costs at its public prices.
+type marketOption struct {
+	marketModel
+	cost float64
+}
+
+func reportMarketCandidates(args []string, out io.Writer) error {
+	if len(args) != 2 {
+		return errors.New("usage: kturbine market-candidates rules.json catalog.json")
+	}
+	var rules marketRules
+	if err := read(args[0], &rules); err != nil {
+		return fmt.Errorf("rules: %w", err)
+	}
+	if err := rules.check(); err != nil {
+		return fmt.Errorf("rules: %w", err)
+	}
+	catalog, err := readMarketCatalog(args[1])
+	if err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
+	choice, err := rules.choose(catalog)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(out).Encode(choice)
+}
+
+func (r marketRules) check() error {
+	if len(r.InUse) == 0 || r.ContextTokens <= 0 || r.Saving <= 0 || r.Saving >= 1 {
+		return errors.New("inUse, a positive contextTokens and a saving between 0 and 1 are needed")
+	}
+	for _, id := range r.InUse {
+		if !marketName(id.Provider) || !marketName(id.Model) {
+			return errors.New("every model in use needs a provider and a model")
+		}
+	}
+	for _, id := range r.Avoid {
+		if !marketName(id.Provider) || id.Model != "" && !marketName(id.Model) {
+			return errors.New("every entry to avoid needs a provider")
+		}
+	}
+	for _, kind := range []string{"input", "cached", "written", "output"} {
+		if tokens, named := r.Tokens[kind]; !named || tokens < 0 {
+			return fmt.Errorf("tokens needs a number for %q", kind)
+		}
+	}
+	if len(r.Tokens) != 4 || r.Tokens["input"] == 0 || r.Tokens["output"] == 0 {
+		return errors.New("tokens needs input and output above 0, and no other kinds than cached and written")
+	}
+	return nil
+}
+
+func (r marketRules) choose(catalog map[marketModelID]marketModel) (marketChoice, error) {
+	choice := marketChoice{Warnings: []string{}, Test: []marketCandidate{}, Recommend: []marketCandidate{}, Rejected: []marketCandidate{}}
+	var today []marketOption
+	for _, id := range r.InUse {
+		model, listed := catalog[id]
+		if !listed {
+			choice.Warnings = append(choice.Warnings, id.name()+" is in use and not in the catalog")
+			continue
+		}
+		if model.RetireOn != "" {
+			choice.Warnings = append(choice.Warnings, id.name()+" is in use and ends on "+model.RetireOn)
+		}
+		cost, priced := r.cost(model)
+		if !priced {
+			choice.Warnings = append(choice.Warnings, id.name()+" is in use and has no public price to compare")
+			continue
+		}
+		today = append(today, marketOption{model, cost})
+	}
+	if len(today) == 0 {
+		return choice, errors.New("no model in use has a public price in this catalog, so nothing can be compared")
+	}
+	for id, model := range catalog {
+		if slices.Contains(r.InUse, id) {
+			continue
+		}
+		if faults := r.faults(model); len(faults) != 0 {
+			choice.Rejected = append(choice.Rejected, marketCandidate{marketModelID: id, Reasons: faults})
+			continue
+		}
+		candidate := r.compare(model, today)
+		switch {
+		case len(candidate.Reasons) == 0:
+			candidate.Reasons = []string{"neither cheaper nor newer than what is in use"}
+			choice.Rejected = append(choice.Rejected, candidate)
+		case slices.Contains(r.Plans, id.Provider):
+			choice.Test = append(choice.Test, candidate)
+		default:
+			candidate.Needs = []string{"a key or a purchase"}
+			if !slices.Contains(r.Reviewed, id.Provider) {
+				candidate.Needs = append(candidate.Needs, "a review of the provider's terms and data handling")
+			}
+			choice.Recommend = append(choice.Recommend, candidate)
+		}
+	}
+	for _, group := range [][]marketCandidate{choice.Test, choice.Recommend, choice.Rejected} {
+		slices.SortFunc(group, compareMarketCandidates)
+	}
+	return choice, nil
+}
+
+// faults says why a model can't be a candidate at any price. What a catalog leaves out counts as a fault.
+func (r marketRules) faults(model marketModel) []string {
+	var faults []string
+	if slices.Contains(r.Avoid, model.marketModelID) || slices.Contains(r.Avoid, marketModelID{Provider: model.Provider}) {
+		faults = append(faults, "on the list of what isn't used")
+	}
+	if model.RetireOn != "" {
+		faults = append(faults, "ends on "+model.RetireOn)
+	}
+	if model.ToolCalling == nil || !*model.ToolCalling {
+		faults = append(faults, "not known to use tools")
+	}
+	if model.Reasoning == nil || !*model.Reasoning {
+		faults = append(faults, "not known to reason")
+	}
+	if model.ContextTokens == nil || *model.ContextTokens < r.ContextTokens {
+		faults = append(faults, "not known to have a large enough context")
+	}
+	if _, priced := r.cost(model); !priced {
+		faults = append(faults, "no public price to compare")
+	}
+	return faults
+}
+
+// compare gives the reasons why a model could beat one that is in use. A newer model from the same provider may be better
+// at the same price. When the one in use is about to end, its successor is worth a test at any price.
+func (r marketRules) compare(model marketModel, today []marketOption) marketCandidate {
+	candidate := marketCandidate{marketModelID: model.marketModelID}
+	cost, _ := r.cost(model)
+	for i, used := range today {
+		if share := cost / used.cost; i == 0 || share < candidate.share {
+			candidate.share = share
+		}
+		newer := model.Provider == used.Provider && used.ReleasedOn != "" && model.ReleasedOn > used.ReleasedOn
+		switch {
+		case newer && used.RetireOn != "":
+			candidate.successor = true
+			candidate.Reasons = append(candidate.Reasons, "newer than "+used.name()+", which ends on "+used.RetireOn)
+		case cost <= used.cost*(1-r.Saving):
+			candidate.Reasons = append(candidate.Reasons, "cheaper than "+used.name())
+		case newer && cost <= used.cost:
+			candidate.Reasons = append(candidate.Reasons, "newer than "+used.name()+" and not dearer")
+		}
+	}
+	return candidate
+}
+
+// cost is what a typical task costs at public prices. It only serves to compare. Tokens without a price of their own for
+// the cache are paid as input. A model that is listed as free has no price to compare.
+func (r marketRules) cost(model marketModel) (float64, bool) {
+	input, output := model.Prices["input"], model.Prices["output"]
+	if input == nil || output == nil {
+		return 0, false
+	}
+	sum := *input*r.Tokens["input"] + *output*r.Tokens["output"]
+	for _, kind := range []string{"cached", "written"} {
+		price := cmp.Or(model.Prices[kind], input)
+		sum += *price * r.Tokens[kind]
+	}
+	return sum, sum > 0
+}
+
+// compareMarketCandidates puts the successor of a model that ends first, and then the cheapest.
+func compareMarketCandidates(a, b marketCandidate) int {
+	if a.successor != b.successor {
+		if a.successor {
+			return -1
+		}
+		return 1
+	}
+	return cmp.Or(cmp.Compare(a.share, b.share), compareMarketModelIDs(a.marketModelID, b.marketModelID))
+}
+
+func (id marketModelID) name() string { return id.Provider + "/" + id.Model }
+
+// marketReleaseDate keeps a release date that is written as a day or a month, and drops anything else.
+func marketReleaseDate(text string) string {
+	for _, layout := range []string{time.DateOnly, "2006-01"} {
+		if _, err := time.Parse(layout, text); err == nil {
+			return text
+		}
+	}
+	return ""
+}

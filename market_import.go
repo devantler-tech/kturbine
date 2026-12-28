@@ -16,6 +16,7 @@ type modelsDevProvider struct {
 
 type modelsDevModel struct {
 	ID          string `json:"id"`
+	ReleaseDate string `json:"release_date"`
 	ToolCalling *bool  `json:"tool_call"`
 	Reasoning   *bool  `json:"reasoning"`
 	Limit       struct {
@@ -85,6 +86,7 @@ func importModelsDev(file io.Reader) ([]marketModel, error) {
 func (source modelsDevModel) marketModel(id marketModelID) (marketModel, error) {
 	model := marketModel{
 		marketModelID: id,
+		ReleasedOn:    marketReleaseDate(source.ReleaseDate),
 		ToolCalling:   source.ToolCalling,
 		Reasoning:     source.Reasoning,
 		ContextTokens: source.Limit.Context,
