@@ -45,8 +45,15 @@ jobs:
           git config --global gpg.ssh.allowedSignersFile "$RUNNER_TEMP/signers"
       - run: test -z "$(gofmt -l .)"
       - run: go vet ./...
+      # The version that serves the agents' notes. The notes' tests kill a worker against it.
+      - name: Get rclone
+        run: |
+          id=$(docker create docker.io/rclone/rclone:1.76.1@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134)
+          docker cp "$id:/usr/local/bin/rclone" "$RUNNER_TEMP/rclone"
+          docker rm "$id"
       - run: go test -race ./...
         env:
+          RCLONE_TEST_BINARY: ${{ runner.temp }}/rclone
           AGENT_CLAIM: ${{ github.workspace }}/.monorepo/.claude/scripts/agent-claim.sh
           PR_BODY_CONTRACT: ${{ github.workspace }}/.monorepo/.claude/scripts/pr-body-contract.sh
           CHECK_IMAGE: golang@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1
