@@ -60,11 +60,12 @@ kturbine -config <settings> -report -repeat <list>   # prints what those tries s
 kturbine market-import models.dev snapshot.json > after.json
 kturbine market-import openrouter snapshot.json > after.json
 kturbine market-changes before.json after.json     # compares two saved public model catalogs
+kturbine market-candidates rules.json after.json   # picks what is worth a test, by reviewed rules
 ```
 
 The market report reads two JSON arrays of model entries. Each entry has a `provider` and `model`.
 Optional fields include `prices` (public US dollars per million tokens, keyed by `input`, `cached`, `written`
-or `output`), `reasoningLevels` (an array of names), and `retireOn` (a date such as `2027-01-31`).
+or `output`), `reasoningLevels` (an array of names), `releasedOn` (a day or a month), and `retireOn` (a date such as `2027-01-31`).
 The importers also record advertised `toolCalling`, `reasoning`, and `contextTokens` when the source provides them.
 An omitted field stays unknown. An explicit false capability or zero price keeps its published meaning.
 The report lists new entries, observed field changes and entries missing from the newer file. A missing
@@ -81,6 +82,33 @@ The importer keeps OpenRouter's full model IDs under the
 `openrouter` provider, so its prices and variants stay separate from the model maker's own rates.
 Dynamic prices and unnamed reasoning levels stay unknown. Prices for other units and conditional
 price overrides are outside the comparison.
+
+`market-candidates` sorts one catalog into three groups: `test` for a provider whose plan we have, `recommend` for one that
+needs a key or a purchase, and `rejected` with the reasons. It also warns when a model in use ends, is missing or has no price.
+It reads no network and starts nothing. The rules are a reviewed file:
+
+```json
+{
+  "inUse": [{"provider": "example", "model": "today"}],
+  "avoid": [{"provider": "never"}, {"provider": "example", "model": "refused"}],
+  "plans": ["example"],
+  "reviewed": ["other"],
+  "contextTokens": 200000,
+  "tokens": {"input": 20000, "cached": 900000, "written": 60000, "output": 15000},
+  "paidAsInput": {"other": ["written"]},
+  "saving": 0.2
+}
+```
+
+- A candidate can use tools, can reason, has room for `contextTokens`, and has a public price and no end date. What the catalog
+  leaves out counts as a no.
+- `tokens` is what a typical task uses. At public prices the candidate has to be cheaper than a model in use by the share in
+  `saving`, or be newer than one from the same provider and not dearer.
+- A model needs a price for every kind of token in `tokens`. Some providers bill `cached` or `written` tokens as input and list no
+  price for them. Name such a provider in `paidAsInput`, once somebody has read that on its price page.
+- When a model in use has an end date, a newer one from its provider goes first, at any price.
+- `plans` and `reviewed` name providers whose terms and handling of data somebody has read and accepted. For any other provider
+  the recommendation says that this is missing.
 
 Without `-draft` it still starts the agent, uses up a run and takes the claim on GitHub for that time. The run counts as
 held. The `config` type in `main.go` describes the settings. A task is `{"id": "owner/repository#7", "type": "fix", "difficulty": "small", "prompt": "..."}`.

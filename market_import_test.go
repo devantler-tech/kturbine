@@ -11,9 +11,9 @@ import (
 func TestMarketImportFeedsMarketChanges(t *testing.T) {
 	dir := t.TempDir()
 	const source = `{
-		"second": {"id":"second","models":{"other":{"id":"other","reasoning":false}}},
+		"second": {"id":"second","models":{"other":{"id":"other","release_date":"soon","reasoning":false}}},
 		"first": {"id":"first","api":"https://example.invalid","models":{
-			"vendor/example": {"id":"vendor/example","cost":{"input":0,"output":2,"cache_read":0.25,"cache_write":0.5},
+			"vendor/example": {"id":"vendor/example","release_date":"2026-11","cost":{"input":0,"output":2,"cache_read":0.25,"cache_write":0.5},
 				"tool_call":true,"reasoning":true,"limit":{"context":64000},
 				"reasoning_options":[{"type":"toggle"},{"type":"effort","values":["low",null,"high","low"]}]}
 		}}
@@ -49,6 +49,9 @@ func TestMarketImportFeedsMarketChanges(t *testing.T) {
 	second, ok := catalog[marketModelID{Provider: "second", Model: "other"}]
 	if !ok || len(second.Prices) != 0 || len(second.ReasoningLevels) != 0 {
 		t.Errorf("a model without published prices or levels should still be present: %+v", second)
+	}
+	if first.ReleasedOn != "2026-11" || second.ReleasedOn != "" {
+		t.Errorf("wrong release dates: %q and %q", first.ReleasedOn, second.ReleasedOn)
 	}
 	if second.ToolCalling != nil || second.Reasoning == nil || *second.Reasoning || second.ContextTokens != nil {
 		t.Errorf("missing fields did not stay unknown: %+v", second)
@@ -101,7 +104,7 @@ func TestOpenRouterImportFeedsMarketChanges(t *testing.T) {
 		{"id":"vendor/model:free","pricing":{"prompt":"0","completion":"0"},"supported_parameters":[]},
 		{"id":"vendor/model","pricing":{"prompt":"0.0000025","completion":"0.00001",
 			"input_cache_read":"0.0000005","input_cache_write":"0.00000125","request":"0.01"},
-			"supported_parameters":["tools","include_reasoning"],"context_length":128000,"expiration_date":"2027-01-31T12:00:00Z"},
+			"supported_parameters":["tools","include_reasoning"],"context_length":128000,"expiration_date":"2027-01-31T12:00:00Z","created":1796083200},
 		{"id":"openrouter/auto","pricing":{"prompt":"-1","completion":"-1"}}
 	],"links":{"next":null}}`
 	importCatalog := func(name, contents string) string {
@@ -125,7 +128,7 @@ func TestOpenRouterImportFeedsMarketChanges(t *testing.T) {
 			t.Errorf("want %s to be %g per million tokens", kind, want)
 		}
 	}
-	if len(model.Prices) != 4 || len(model.ReasoningLevels) != 0 || model.RetireOn != "2027-01-31" {
+	if len(model.Prices) != 4 || len(model.ReasoningLevels) != 0 || model.RetireOn != "2027-01-31" || model.ReleasedOn != "2026-12-01" {
 		t.Errorf("unexpected observations: %+v", model)
 	}
 	if model.ToolCalling == nil || !*model.ToolCalling || model.Reasoning == nil || !*model.Reasoning ||

@@ -12,6 +12,7 @@ import (
 
 type openRouterModel struct {
 	ID                  string   `json:"id"`
+	Created             int64    `json:"created"`
 	Expiration          string   `json:"expiration_date"`
 	ContextLength       *int     `json:"context_length"`
 	SupportedParameters []string `json:"supported_parameters"`
@@ -61,6 +62,9 @@ func (source openRouterModel) marketModel() (marketModel, error) {
 		marketModelID: marketModelID{Provider: "openrouter", Model: source.ID},
 		RetireOn:      source.Expiration,
 		ContextTokens: source.ContextLength,
+	}
+	if source.Created > 0 {
+		model.ReleasedOn = time.Unix(source.Created, 0).UTC().Format(time.DateOnly)
 	}
 	if source.SupportedParameters != nil {
 		for _, parameter := range source.SupportedParameters {

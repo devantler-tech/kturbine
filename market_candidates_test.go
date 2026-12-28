@@ -1,0 +1,194 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+)
+
+const marketRulesFixture = `{
+	"inUse": [{"provider":"home","model":"today"}],
+	"avoid": [{"provider":"never"},{"provider":"home","model":"refused"}],
+	"plans": ["home"],
+	"reviewed": ["known"],
+	"contextTokens": 100000,
+	"paidAsInput": {"home":["cached","written"],"known":["cached","written"],"strange":["cached","written"],"never":["cached","written"]},
+	"tokens": {"input":100,"cached":1000,"written":100,"output":100},
+	"saving": 0.2
+}`
+
+// marketEntry is a model that can do the work. A task costs input*1200 + output*100 with these rules.
+func marketEntry(provider, model string, input, output float64, more string) string {
+	return fmt.Sprintf(`{"provider":%q,"model":%q,"prices":{"input":%g,"output":%g},"toolCalling":true,"reasoning":true,"contextTokens":200000%s}`,
+		provider, model, input, output, more)
+}
+
+func chooseFrom(t *testing.T, rules string, entries ...string) (marketChoice, error) {
+	t.Helper()
+	dir := t.TempDir()
+	rulesPath := writeMarketFixture(t, dir, "rules.json", rules)
+	catalog := writeMarketFixture(t, dir, "catalog.json", "["+strings.Join(entries, ",")+"]")
+	var out bytes.Buffer
+	if err := command(t.Context(), []string{"market-candidates", rulesPath, catalog}, &out, nil); err != nil {
+		return marketChoice{}, err
+	}
+	var choice marketChoice
+	return choice, json.Unmarshal(out.Bytes(), &choice)
+}
+
+func candidateNames(candidates []marketCandidate) []string {
+	names := []string{}
+	for _, candidate := range candidates {
+		names = append(names, candidate.name())
+	}
+	return names
+}
+
+func TestMarketCandidatesAreSortedIntoGroups(t *testing.T) {
+	choice, err := chooseFrom(t, marketRulesFixture,
+		marketEntry("home", "today", 10, 50, `,"releasedOn":"2026-06"`), // 17,000 for a task
+		marketEntry("home", "cheaper", 8, 40, ""),                       // 13,600: exactly 20 % less
+		marketEntry("home", "nearly", 8, 41, ""),                        // 13,700
+		marketEntry("home", "newer", 10, 50, `,"releasedOn":"2026-12-01"`),
+		marketEntry("home", "newer-dearer", 10, 51, `,"releasedOn":"2026-12-01"`),
+		marketEntry("home", "refused", 1, 1, ""),
+		marketEntry("known", "cheap", 1, 5, ""),
+		marketEntry("known", "newer", 10, 50, `,"releasedOn":"2026-12-01"`),
+		marketEntry("strange", "cheapest", 1, 4, ""),
+		marketEntry("never", "cheap", 1, 1, ""),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := candidateNames(choice.Test); !slices.Equal(got, []string{"home/cheaper", "home/newer"}) {
+		t.Errorf("wrong tests: %v", got)
+	}
+	if got := candidateNames(choice.Recommend); !slices.Equal(got, []string{"strange/cheapest", "known/cheap"}) {
+		t.Fatalf("wrong recommendations: %v", got)
+	}
+	if got := choice.Recommend[0].Needs; len(got) != 2 {
+		t.Errorf("a provider nobody has read the terms of needs a review and a key: %v", got)
+	}
+	if got := choice.Recommend[1].Needs; len(got) != 1 {
+		t.Errorf("a reviewed provider only needs a key: %v", got)
+	}
+	want := []string{"home/refused", "never/cheap", "home/nearly", "known/newer", "home/newer-dearer"}
+	if got := candidateNames(choice.Rejected); !slices.Equal(got, want) {
+		t.Errorf("wrong rejections: %v", got)
+	}
+	if len(choice.Warnings) != 0 {
+		t.Errorf("unexpected warnings: %v", choice.Warnings)
+	}
+}
+
+func TestMarketCandidatesCountUnknownAsNo(t *testing.T) {
+	const today = `{"provider":"home","model":"today","prices":{"input":10,"output":50}}`
+	valid := marketEntry("home", "good", 1, 1, "")
+	for name, entry := range map[string]string{
+		"no tools":           strings.Replace(valid, `"toolCalling":true`, `"toolCalling":false`, 1),
+		"tools unknown":      strings.Replace(valid, `"toolCalling":true,`, "", 1),
+		"no reasoning":       strings.Replace(valid, `"reasoning":true`, `"reasoning":false`, 1),
+		"reasoning unknown":  strings.Replace(valid, `"reasoning":true,`, "", 1),
+		"small context":      strings.Replace(valid, "200000", "99999", 1),
+		"context unknown":    strings.Replace(valid, `,"contextTokens":200000`, "", 1),
+		"no price":           strings.Replace(valid, `"input":1,"output":1`, "", 1),
+		"half a price":       strings.Replace(valid, `,"output":1`, "", 1),
+		"free":               strings.Replace(valid, `"input":1,"output":1`, `"input":0,"output":0`, 1),
+		"ends":               marketEntry("home", "good", 1, 1, `,"retireOn":"2027-01-31"`),
+		"dear cache":         strings.Replace(valid, `"input":1,`, `"input":1,"cached":100,`, 1),
+		"dear cache writing": strings.Replace(valid, `"input":1,`, `"input":1,"written":1000,`, 1),
+	} {
+		choice, err := chooseFrom(t, marketRulesFixture, today, entry)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if len(choice.Test) != 0 || len(choice.Recommend) != 0 || len(choice.Rejected) != 1 || len(choice.Rejected[0].Reasons) != 1 {
+			t.Errorf("%s: want one rejection with one reason, got %+v", name, choice)
+		}
+	}
+	if choice, err := chooseFrom(t, marketRulesFixture, today, valid); err != nil || len(choice.Test) != 1 {
+		t.Errorf("the entry without a fault should be tested: %+v, %v", choice, err)
+	}
+}
+
+func TestMarketCandidatesNeedEveryPrice(t *testing.T) {
+	today := marketEntry("home", "today", 10, 50, "")
+	entry := func(prices string) string {
+		return strings.Replace(marketEntry("other", "cheap", 1, 1, ""), `"output":1`, `"output":1`+prices, 1)
+	}
+	for prices, known := range map[string]bool{"": false, `,"cached":1`: false, `,"written":1`: false, `,"cached":1,"written":1`: true} {
+		choice, err := chooseFrom(t, marketRulesFixture, today, entry(prices))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := len(choice.Recommend) == 1; got != known {
+			t.Errorf("with the prices %q: want a candidate: %t, got %+v", prices, known, choice)
+		}
+	}
+	unused := strings.Replace(marketRulesFixture, `"cached":1000,"written":100`, `"cached":0,"written":0`, 1)
+	if choice, err := chooseFrom(t, unused, today, entry("")); err != nil || len(choice.Recommend) != 1 {
+		t.Errorf("a kind that no task uses needs no price: %+v, %v", choice, err)
+	}
+}
+
+func TestReleasedLater(t *testing.T) {
+	for _, trial := range []struct {
+		date, other string
+		want        bool
+	}{
+		{"2026-07", "2026-06", true},
+		{"2026-07", "2026-06-30", true},
+		{"2026-07-01", "2026-06", true},
+		{"2026-06-30", "2026-06", false},
+		{"2026-06", "2026-06-01", false},
+		{"2026-06-01", "2026-06-01", false},
+		{"2026-06-01", "", false},
+		{"", "2026-06-01", false},
+	} {
+		if got := releasedLater(trial.date, trial.other); got != trial.want {
+			t.Errorf("%q after %q: got %t", trial.date, trial.other, got)
+		}
+	}
+}
+
+func TestMarketCandidatesPutASuccessorFirst(t *testing.T) {
+	rules := strings.Replace(marketRulesFixture, `"model":"today"}]`, `"model":"today"},{"provider":"home","model":"gone"}]`, 1)
+	choice, err := chooseFrom(t, rules,
+		marketEntry("home", "today", 10, 50, `,"releasedOn":"2026-06-01","retireOn":"2027-01-31"`),
+		marketEntry("home", "cheap", 1, 1, ""),
+		marketEntry("home", "next", 20, 90, `,"releasedOn":"2026-12-01"`),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := candidateNames(choice.Test); !slices.Equal(got, []string{"home/next", "home/cheap"}) {
+		t.Errorf("the successor should come first, although it is dearer: %v", got)
+	}
+	if got := choice.Warnings; len(got) != 2 || !strings.Contains(got[0], "home/today is in use and ends on 2027-01-31") ||
+		!strings.Contains(got[1], "home/gone is in use and not in the catalog") {
+		t.Errorf("wrong warnings: %v", got)
+	}
+}
+
+func TestMarketCandidatesRefuseWhatTheyCannotCompare(t *testing.T) {
+	today := marketEntry("home", "today", 10, 50, "")
+	for name, trial := range map[string]struct{ rules, entry string }{
+		"nothing in use is listed": {marketRulesFixture, marketEntry("home", "other", 1, 1, "")},
+		"nothing in use":           {strings.Replace(marketRulesFixture, `{"provider":"home","model":"today"}`, "", 1), today},
+		"no context":               {strings.Replace(marketRulesFixture, "100000", "0", 1), today},
+		"no saving":                {strings.Replace(marketRulesFixture, "0.2", "0", 1), today},
+		"no provider to avoid":     {strings.Replace(marketRulesFixture, `{"provider":"never"}`, `{"model":"x"}`, 1), today},
+		"a kind left out":          {strings.Replace(marketRulesFixture, `"cached":1000,`, "", 1), today},
+		"an unknown kind":          {strings.Replace(marketRulesFixture, `"cached":1000`, `"cached":1000,"audio":1`, 1), today},
+		"output paid as input":     {strings.Replace(marketRulesFixture, `{"home":["cached",`, `{"home":["output",`, 1), today},
+		"tokens below zero":        {strings.Replace(marketRulesFixture, `"cached":1000`, `"cached":-1`, 1), today},
+		"a bad release date":       {marketRulesFixture, marketEntry("home", "today", 10, 50, `,"releasedOn":"soon"`)},
+	} {
+		if choice, err := chooseFrom(t, trial.rules, trial.entry); err == nil {
+			t.Errorf("%s: want an error, got %+v", name, choice)
+		}
+	}
+}

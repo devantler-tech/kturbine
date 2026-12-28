@@ -19,7 +19,7 @@ func TestMarketChangesCommand(t *testing.T) {
 	after := writeMarketFixture(t, dir, "after.json", `[
 		{"provider":"a","model":"same","reasoningLevels":["low","high"]},
 		{"provider":"a","model":"new"},
-		{"provider":"a","model":"changed","prices":{"input":0},"reasoningLevels":["low","high"],"retireOn":"2027-01-31",
+		{"provider":"a","model":"changed","prices":{"input":0},"reasoningLevels":["low","high"],"releasedOn":"2026-12","retireOn":"2027-01-31",
 		 "toolCalling":false,"reasoning":true,"contextTokens":32000}
 	]`)
 
@@ -35,7 +35,7 @@ func TestMarketChangesCommand(t *testing.T) {
 		t.Fatalf("want three changes, got %s", &out)
 	}
 	if change := changes[0]; change.Model != "changed" ||
-		!slices.Equal(change.Changes, []string{"prices", "reasoningLevels", "retireOn", "toolCalling", "reasoning", "contextTokens"}) ||
+		!slices.Equal(change.Changes, []string{"prices", "reasoningLevels", "releasedOn", "retireOn", "toolCalling", "reasoning", "contextTokens"}) ||
 		change.Before == nil || change.Before.Prices["input"] == nil || *change.Before.Prices["input"] != 2 ||
 		change.After == nil || change.After.Prices["input"] == nil || *change.After.Prices["input"] != 0 ||
 		change.After.RetireOn != "2027-01-31" || change.After.ToolCalling == nil || *change.After.ToolCalling ||
