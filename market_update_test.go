@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -173,5 +174,29 @@ func TestMarketUpdateClearsWhatAKilledRunLeft(t *testing.T) {
 		if _, err := os.Stat(unsaved); !os.IsNotExist(err) {
 			t.Errorf("the file of the killed run is still there: %v", err)
 		}
+	}
+}
+
+func TestMarketUpdateLeavesAnotherRunAlone(t *testing.T) {
+	source := newMarketSource(t)
+	other, err := lockMarketFolder(filepath.Dir(source.list))
+	if err != nil {
+		t.Fatal(err)
+	}
+	unsaved := source.list + ".new"
+	if err := os.WriteFile(unsaved, []byte("the other run writes here"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := updateMarket(t.Context(), source.address, []string{source.rules, source.list}, io.Discard); err == nil {
+		t.Error("two runs may not change the same list")
+	}
+	if _, err := os.Stat(unsaved); err != nil {
+		t.Errorf("the file of the other run is gone: %v", err)
+	}
+	if err := other.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := source.run(); err != nil {
+		t.Errorf("the folder is free again: %v", err)
 	}
 }

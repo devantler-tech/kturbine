@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"syscall"
 	"time"
 )
 
@@ -39,6 +40,11 @@ func updateMarket(ctx context.Context, address string, args []string, out io.Wri
 	if err != nil {
 		return err
 	}
+	folder, err := lockMarketFolder(filepath.Dir(args[1]))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = folder.Close() }()
 	report, catalog, problem := readMarketDay(ctx, address, args[1])
 	if len(catalog) == 0 {
 		return problem
@@ -136,8 +142,20 @@ func checkMarketJump(last map[marketModelID]marketModel, changes []marketChange)
 	return nil
 }
 
+// lockMarketFolder makes sure that only one run at a time changes the lists in a folder. The lock ends with the process.
+func lockMarketFolder(path string) (*os.File, error) {
+	folder, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(folder.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		return nil, errors.Join(fmt.Errorf("another run may be using %s: %w", path, err), folder.Close())
+	}
+	return folder, nil
+}
+
 // unsavedMarketCatalog is where a new list is written before it takes the place of the last one. The name is always the
-// same, so only one run at a time may use a list, and a killed run never leaves more than this one file.
+// same, so a killed run never leaves more than this one file.
 func unsavedMarketCatalog(path string) string { return path + ".new" }
 
 // writeMarketCatalog replaces the file in one step, so a stop in between leaves the last good list.
