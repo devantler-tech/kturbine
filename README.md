@@ -85,12 +85,12 @@ Dynamic prices and unnamed reasoning levels stay unknown. Prices for other units
 price overrides are outside the comparison.
 
 `market-candidates` sorts one catalog into three groups: `test` for a provider whose plan we have, `recommend` for one that
-needs a key or a purchase, and `rejected` with the reasons. It also warns when a model in use ends, is missing or has no price.
+needs a key or a purchase, and `rejected` with the reasons. It also warns when a model in use ends, is missing, has no price, or no longer has a level you use it at.
 It reads no network and starts nothing. The rules are a reviewed file:
 
 ```json
 {
-  "inUse": [{"provider": "example", "model": "today"}],
+  "inUse": [{"provider": "example", "model": "today", "levels": ["medium"]}],
   "avoid": [{"provider": "never"}, {"provider": "example", "model": "refused"}],
   "plans": ["example"],
   "reviewed": ["other"],
@@ -101,6 +101,7 @@ It reads no network and starts nothing. The rules are a reviewed file:
 }
 ```
 
+- `inUse` names every model that does real work, a fallback too. `levels` are the reasoning levels it works at, and may be left out.
 - A candidate can use tools, can reason, has room for `contextTokens`, and has a public price and no end date. What the catalog
   leaves out counts as a no.
 - Some models cost more for every token of a long request. That price counts when it starts below `contextTokens`.

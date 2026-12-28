@@ -13,8 +13,8 @@ import (
 
 // marketRules are the reviewed settings that pick what to test. Nothing read from a catalog changes them.
 type marketRules struct {
-	// InUse names the models that do real work today.
-	InUse []marketModelID `json:"inUse"`
+	// InUse names the models that do real work today, a fallback too.
+	InUse []marketUse `json:"inUse"`
 	// Avoid names what isn't used. An entry without a model stands for the whole provider.
 	Avoid []marketModelID `json:"avoid"`
 	// Plans names providers that a plan we have covers. Their terms and data handling are reviewed.
@@ -29,6 +29,12 @@ type marketRules struct {
 	PaidAsInput map[string][]string `json:"paidAsInput"`
 	// Saving is the smallest share an option has to be cheaper by, such as 0.2.
 	Saving float64 `json:"saving"`
+}
+
+// marketUse is a model that does real work today, and the reasoning levels it works at.
+type marketUse struct {
+	marketModelID
+	Levels []string `json:"levels,omitempty"`
 }
 
 type marketCandidate struct {
@@ -88,8 +94,8 @@ func (r marketRules) check() error {
 	if len(r.InUse) == 0 || r.ContextTokens <= 0 || r.Saving <= 0 || r.Saving >= 1 {
 		return errors.New("inUse, a positive contextTokens and a saving between 0 and 1 are needed")
 	}
-	for _, id := range r.InUse {
-		if !marketName(id.Provider) || !marketName(id.Model) {
+	for _, use := range r.InUse {
+		if !marketName(use.Provider) || !marketName(use.Model) {
 			return errors.New("every model in use needs a provider and a model")
 		}
 	}
@@ -119,7 +125,8 @@ func (r marketRules) check() error {
 func (r marketRules) choose(catalog map[marketModelID]marketModel) (marketChoice, error) {
 	choice := marketChoice{Warnings: []string{}, Test: []marketCandidate{}, Recommend: []marketCandidate{}, Rejected: []marketCandidate{}}
 	var today []marketOption
-	for _, id := range r.InUse {
+	for _, use := range r.InUse {
+		id := use.marketModelID
 		model, listed := catalog[id]
 		if !listed {
 			choice.Warnings = append(choice.Warnings, id.name()+" is in use and not in the catalog")
@@ -127,6 +134,11 @@ func (r marketRules) choose(catalog map[marketModelID]marketModel) (marketChoice
 		}
 		if model.RetireOn != "" {
 			choice.Warnings = append(choice.Warnings, id.name()+" is in use and ends on "+model.RetireOn)
+		}
+		for _, level := range use.Levels {
+			if !slices.Contains(model.ReasoningLevels, level) {
+				choice.Warnings = append(choice.Warnings, id.name()+" is in use at level "+level+", which the catalog doesn't name")
+			}
 		}
 		cost, priced := r.cost(model)
 		if !priced {
@@ -139,7 +151,7 @@ func (r marketRules) choose(catalog map[marketModelID]marketModel) (marketChoice
 		return choice, errors.New("no model in use has a public price in this catalog, so nothing can be compared")
 	}
 	for id, model := range catalog {
-		if slices.Contains(r.InUse, id) {
+		if slices.ContainsFunc(r.InUse, func(use marketUse) bool { return use.marketModelID == id }) {
 			continue
 		}
 		if faults := r.faults(model); len(faults) != 0 {

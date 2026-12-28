@@ -210,3 +210,26 @@ func TestMarketCandidatesRefuseWhatTheyCannotCompare(t *testing.T) {
 		}
 	}
 }
+
+func TestMarketCandidatesWarnAboutALevelInUse(t *testing.T) {
+	rules := strings.Replace(marketRulesFixture, `"model":"today"}`, `"model":"today","levels":["medium","low"]}`, 1)
+	for name, trial := range map[string]struct {
+		levels string
+		want   []string
+	}{
+		"both are there": {`,"reasoningLevels":["high","low","medium"]`, []string{}},
+		"one is gone":    {`,"reasoningLevels":["high","low"]`, []string{"home/today is in use at level medium, which the catalog doesn't name"}},
+		"none are listed": {"", []string{
+			"home/today is in use at level medium, which the catalog doesn't name",
+			"home/today is in use at level low, which the catalog doesn't name",
+		}},
+	} {
+		choice, err := chooseFrom(t, rules, marketEntry("home", "today", 10, 50, trial.levels))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(choice.Warnings, trial.want) {
+			t.Errorf("%s: got %q, want %q", name, choice.Warnings, trial.want)
+		}
+	}
+}
