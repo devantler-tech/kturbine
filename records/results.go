@@ -56,7 +56,7 @@ type Result struct {
 	dearest map[cascade.Step]budget.Micro // the measured runs, by step
 	silent  map[cascade.Step]int          // the unmeasured ones
 	times   []time.Duration               // what each accepted task took
-	untimed bool
+	noTime  bool
 }
 
 // Share is the part of the finished tasks that was accepted.
@@ -129,8 +129,8 @@ func (b *Book) Results(prices map[string]Prices, last int) []Result {
 		if last := (9*r.Finished+9)/10 - 1; last >= 0 && last < len(r.times) {
 			r.NineOfTen = r.times[last]
 		}
-		if r.untimed {
-			r.Worked, r.untimed = 0, false
+		if r.noTime {
+			r.Worked, r.noTime = 0, false
 		}
 		r.dearest, r.silent, r.times = nil, nil, nil
 		sums = append(sums, *r)
@@ -164,7 +164,7 @@ func (r *Result) add(runs []cascade.Record, fates map[string]Fate, prices map[st
 	}
 	r.Finished++
 	took := took(runs)
-	r.Worked, r.untimed = r.Worked+took, r.untimed || took == 0
+	r.Worked, r.noTime = r.Worked+took, r.noTime || took == 0
 	if accepted {
 		r.Accepted++
 		if took > 0 {
