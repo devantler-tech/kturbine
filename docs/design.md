@@ -216,18 +216,19 @@ much, and otherwise after every 30 more finished tasks.
 A weak measure is worse than none, because it makes a step back look like progress. So the measure has to prove itself, as the
 options do. Until it has, no option is switched automatically. **Not built yet:** the steps are in [#57](https://github.com/devantler-tech/kturbine/issues/57).
 
-| What can go wrong                                                       | What shows it                                                                                                                                                                          |
-|-------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| The judge accepts bad work or refuses good work                         | **Known cases:** changes whose outcome is certain, good and bad ones. A change to the judge is merged only when it gets every one of them right                                        |
-| A verdict is wrong and nobody notices                                   | **A second look:** after every 30 finished results, 10 accepted and 10 failed ones, drawn at random, are read again by an agent of another provider. It isn't told which option it was |
-| A weak option was lucky, which gets likelier with every candidate tried | **A second win:** before a switch, the winner has to pass again on tasks no candidate has seen. One set of tasks judges at most five candidates                                        |
-| The tasks got easier, not the option better                             | **Both at the same time:** after a switch, 1 of 10 normal tasks still goes to the former option. Urgent and sensitive tasks never do                                                   |
-| The switch didn't bring what the comparison promised                    | **A promise:** each switch writes down beforehand what it should bring, and is checked after 30 results and after 30 days. The share of kept promises is the grade of the measure      |
-| The numbers get better and the work doesn't                             | **Numbers that don't decide,** shown beside the verdict: review findings, removed or weaker tests, the size of changes, changes per issue, and faults that users met                   |
+| What can go wrong                                                       | What shows it                                                                                                                                                                                                     |
+|-------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| The judge accepts bad work or refuses good work                         | **Known cases:** changes whose outcome is certain, good and bad ones. A change to the judge is merged only when it gets every one of them right                                                                   |
+| A verdict is wrong and nobody notices                                   | **A second look:** after every 30 finished results, 10 accepted ones, drawn at random, and the failed ones, at most 10 of them, are read again by an agent of another provider. It isn't told which option it was |
+| A weak option was lucky, which gets likelier with every candidate tried | **A second win:** before a switch, the winner has to pass again on tasks no candidate has seen. One set of tasks judges at most five candidates                                                                   |
+| The tasks got easier, not the option better                             | **Both at the same time:** after a switch, 1 of 10 normal tasks still goes to the former option. Urgent and sensitive tasks never do                                                                              |
+| The switch didn't bring what the comparison promised                    | **A promise:** each switch writes down beforehand what it should bring, and is checked after 30 results and after 30 days. The share of kept promises is the grade of the measure                                 |
+| The numbers get better and the work doesn't                             | **Numbers that don't decide,** shown beside the verdict: review findings, removed or weaker tests, the size of changes, changes per issue, and faults that users met                                              |
 
-**When the measure fails.** If the second look finds more than 2 wrong verdicts among the 10 accepted results, if it is missing, or
-if it is older than 60 results, nothing switches automatically and today's choices stay. If one of the numbers that don't decide gets
-clearly worse while the verdict gets better, the switch waits until the reason is known.
+**When the measure fails.** Few failures, or none, are no reason to skip the second look: the accepted results decide. If the
+second look finds more than 2 wrong verdicts among the 10 accepted results, if it is missing, or if it is older than 60 results,
+nothing switches automatically and today's choices stay. If one of the numbers that don't decide gets clearly worse while the
+verdict gets better, the switch waits until the reason is known.
 
 **How the measure gets better:**
 
