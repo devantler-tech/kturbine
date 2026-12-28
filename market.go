@@ -55,6 +55,10 @@ func readMarketCatalog(path string) (map[marketModelID]marketModel, error) {
 	if err := read(path, &models); err != nil {
 		return nil, err
 	}
+	return indexMarketModels(models)
+}
+
+func indexMarketModels(models []marketModel) (map[marketModelID]marketModel, error) {
 	if len(models) == 0 {
 		return nil, errors.New("catalog is empty")
 	}

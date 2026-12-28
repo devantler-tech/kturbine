@@ -61,6 +61,7 @@ kturbine market-import models.dev snapshot.json > after.json
 kturbine market-import openrouter snapshot.json > after.json
 kturbine market-changes before.json after.json     # compares two saved public model catalogs
 kturbine market-candidates rules.json after.json   # picks what is worth a test, by reviewed rules
+kturbine market-update rules.json last.json        # reads models.dev, then does all of the above
 ```
 
 The market report reads two JSON arrays of model entries. Each entry has a `provider` and `model`.
@@ -109,6 +110,15 @@ It reads no network and starts nothing. The rules are a reviewed file:
 - When a model in use has an end date, a newer one from its provider goes first, at any price.
 - `plans` and `reviewed` name providers whose terms and handling of data somebody has read and accepted. For any other provider
   the recommendation says that this is missing.
+
+`market-update` is the daily run. It reads models.dev without a key and keeps the list in the file it is given. Its report has the
+changes since the last good list, when that was read, and the three groups.
+
+- **A bad day changes nothing.** When models.dev doesn't answer, or its list is empty, broken or suddenly very different, the last
+  good list stays in use. The report names the problem and the command ends with an error. "Very different" means that more than a
+  fifth of the models are gone, or that more than half have another price.
+- If such a jump turns out to be right, delete the file. The next run then starts from the new list.
+- It doesn't read OpenRouter. models.dev already lists OpenRouter's prices, and OpenRouter's terms don't clearly allow a daily read.
 
 Without `-draft` it still starts the agent, uses up a run and takes the claim on GitHub for that time. The run counts as
 held. The `config` type in `main.go` describes the settings. A task is `{"id": "owner/repository#7", "type": "fix", "difficulty": "small", "prompt": "..."}`.

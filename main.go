@@ -132,6 +132,8 @@ func command(ctx context.Context, args []string, out io.Writer, plans map[string
 			return reportMarketChanges(args[1:], out)
 		case "market-candidates":
 			return reportMarketCandidates(args[1:], out)
+		case "market-update":
+			return updateMarket(ctx, marketAddress, args[1:], out)
 		case "market-import":
 			return importMarketCatalog(args[1:], out)
 		}
