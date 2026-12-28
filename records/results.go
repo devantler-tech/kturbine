@@ -71,7 +71,7 @@ func (b *Book) Results(prices map[string]Prices, last int) []Result {
 	}
 	var all []*Result
 	tasks := map[*Result]map[string][]cascade.Record{} // the finished runs
-	order := map[*Result][]string{}                    // their tasks, by their latest run
+	order := map[*Result][]string{}                    // the task of each of them
 	for _, l := range b.lines {
 		run := l.Run
 		if run == nil || run.Repeat != "" || run.Outcome == cascade.Started {
@@ -90,7 +90,7 @@ func (b *Book) Results(prices map[string]Prices, last int) []Result {
 		switch run.Outcome {
 		case cascade.Accepted, cascade.Rejected:
 			tasks[r][run.Task] = append(tasks[r][run.Task], *run)
-			order[r] = append(slices.DeleteFunc(order[r], func(id string) bool { return id == run.Task }), run.Task)
+			order[r] = append(order[r], run.Task)
 		case cascade.Lost:
 			r.Lost++
 		default:
@@ -99,10 +99,15 @@ func (b *Book) Results(prices map[string]Prices, last int) []Result {
 	}
 	sums := make([]Result, 0, len(all))
 	for _, r := range all {
-		for _, id := range slices.Backward(order[r]) {
+		counted := map[string]bool{}
+		for _, id := range slices.Backward(order[r]) { // from the latest run of each task
 			if last > 0 && r.Finished == last {
 				break
 			}
+			if counted[id] {
+				continue
+			}
+			counted[id] = true
 			r.add(tasks[r][id], fates, prices)
 		}
 		var dearest budget.Micro

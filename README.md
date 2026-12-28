@@ -136,7 +136,8 @@ also while the engine works. It changes nothing: a new choice is a reviewed chan
   attempt, like an unusable answer. It is held if its harness had not yet named the model and the level, because then nobody knows
   which model got stuck. A harness that names them only at the end, as for Codex, never shows a stuck agent as failed.
 
-It suggests the cheapest option that reaches `accepted`, or for sensitive tasks the one with the most accepted results. It suggests nothing while one of the options has fewer than 30 finished tasks. A failure is
+It suggests the cheapest option that reaches `accepted`, or for sensitive tasks the one with the most accepted results. It suggests nothing while one of the options has fewer than 30 finished tasks. Of proven
+options only the latest 30 tasks count for this, because the engine picks by them too. A failure is
 known at once and a kept draft only after 7 days, so the accepted share starts too low and never too high.
 
 The public prices go into the settings, in dollars per million tokens. `written` is for a provider that charges extra for writing to its cache:

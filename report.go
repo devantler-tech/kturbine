@@ -25,7 +25,7 @@ func (c *config) report(out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	results := book.Results(c.ListPrices, 0)
+	results, latest := book.Results(c.ListPrices, 0), book.Results(c.ListPrices, enough)
 	table := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	_, _ = fmt.Fprintln(table, "TYPE\tDIFFICULTY\tOPTION\tFINISHED\tACCEPTED\tRUNS\tPER ACCEPTED: RUNS\tLIST PRICE\tPAID\t9 OF 10 DONE IN\tUNMEASURED\tWAITING\tHELD\tLOST\tSTEPS")
 	for _, r := range results {
@@ -67,7 +67,11 @@ func (c *config) report(out io.Writer) error {
 	for _, kind := range kinds {
 		for _, difficulty := range difficulties(kind, results) {
 			name := strings.TrimSpace(kind + " " + string(difficulty))
-			best, why := suggest(kind, difficulty, c.Workflows[kind], results)
+			basis := results
+			if len(c.Workflows[kind].Proven[difficulty]) > 0 {
+				basis = latest // the engine picks among proven options by these
+			}
+			best, why := suggest(kind, difficulty, c.Workflows[kind], basis)
 			which := "cheapest option"
 			if difficulty == cascade.Sensitive {
 				which = "option with the most accepted results"
