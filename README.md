@@ -57,7 +57,16 @@ kturbine -config <settings> -judge             # records what became of the draf
 kturbine -config <settings> -report            # prints what an accepted result costs with each option
 kturbine -config <settings> -repeat <list>     # tries merged changes again with every option
 kturbine -config <settings> -report -repeat <list>   # prints what those tries show
+kturbine market-changes before.json after.json     # compares two saved public model catalogs
 ```
+
+The market report reads two JSON arrays of model entries. Each entry has a `provider` and `model`.
+Optional fields are `prices` (public US dollars per million tokens, keyed by `input`, `cached`, `written`
+or `output`), `reasoningLevels` (an array of names), and `retireOn` (a date such as `2027-01-31`).
+Leave an unknown price out and supply zero for a published zero price.
+The report lists new entries, observed field changes and entries missing from the newer file. A missing
+entry calls for a source check. A provider's stated retirement date is a separate field.
+The command reads both files before reporting and leaves engine settings and the saved catalogs untouched.
 
 Without `-draft` it still starts the agent, uses up a run and takes the claim on GitHub for that time. The run counts as
 held. The `config` type in `main.go` describes the settings. A task is `{"id": "owner/repository#7", "type": "fix", "difficulty": "small", "prompt": "..."}`.
