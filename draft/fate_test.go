@@ -2,16 +2,78 @@ package draft
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/devantler-tech/kturbine/records"
 )
+
+// Replay the verified repair pairs from devantler-tech/monorepo#4838. Keep
+// only public identifiers and timestamps, so the same data can be replayed
+// by another judge without depending on the GitHub response shape here.
+func TestAuditedRepairs(t *testing.T) {
+	raw, err := os.ReadFile("testdata/repair-audit.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Repository string
+		Pull       int
+		Merged     time.Time `json:"merged_at"`
+		Repair     int
+		Repaired   time.Time `json:"repair_merged_at"`
+		Outcome    records.Fate
+	}
+	if err := json.Unmarshal(raw, &cases); err != nil {
+		t.Fatal(err)
+	}
+	if len(cases) < 2 {
+		t.Fatal("the two confirmed repair pairs must be present")
+	}
+	seen := make(map[string]bool)
+	for _, audited := range cases {
+		pull := fmt.Sprintf("%s#%d", audited.Repository, audited.Pull)
+		if seen[pull] || audited.Pull <= 0 || audited.Repair <= 0 || audited.Repair == audited.Pull ||
+			audited.Merged.IsZero() || !audited.Repaired.After(audited.Merged) || audited.Outcome != records.Repaired {
+			t.Fatalf("invalid repair pair %+v", audited)
+		}
+		seen[pull] = true
+		for _, check := range []struct {
+			name     string
+			repaired time.Time
+			want     records.Fate
+		}{
+			{"audited", audited.Repaired, audited.Outcome},
+			{"repair outside the window", audited.Merged.AddDate(0, 0, 8), records.Kept},
+		} {
+			t.Run(pull+"/"+check.name, func(t *testing.T) {
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					_, _ = fmt.Fprintf(w, `{"data":{"repository":{
+					  "nameWithOwner":%q,"issue":{},"pullRequest":{
+					    "state":"MERGED","mergedAt":%q,"timelineItems":{"pageInfo":{"hasPreviousPage":false},
+					    "nodes":[{"source":{"title":"fix: repair","mergedAt":%q,"repository":{"nameWithOwner":%q}}}]}
+					  }}}}`,
+						audited.Repository, audited.Merged.Format(time.RFC3339), check.repaired.Format(time.RFC3339),
+						audited.Repository)
+				}))
+				defer server.Close()
+				g := &GitHub{URL: server.URL, HTTP: server.Client(), Token: func(context.Context) (string, error) { return "t", nil }}
+				d := records.Draft{Pull: pull, Task: audited.Repository + "#1"}
+				got, err := g.Fate(t.Context(), d, audited.Merged.AddDate(0, 0, 7))
+				if err != nil || got != check.want {
+					t.Fatalf("got %q and error %v, want %q", got, err, check.want)
+				}
+			})
+		}
+	}
+}
 
 func TestWhatBecameOfADraft(t *testing.T) {
 	merged := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)

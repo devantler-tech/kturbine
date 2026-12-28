@@ -214,16 +214,21 @@ much, and otherwise after every 30 more finished tasks.
 ## Is the measure itself right?
 
 A weak measure is worse than none, because it makes a step back look like progress. So the measure has to prove itself, as the
-options do. Until it has, no option is switched automatically. **Not built yet:** the steps are in [#57](https://github.com/devantler-tech/kturbine/issues/57).
+options do. Until it has, no option is switched automatically. The remaining steps are in [#57](https://github.com/devantler-tech/kturbine/issues/57).
 
 | What can go wrong                                                       | What shows it                                                                                                                                                                                                     |
 |-------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| The judge accepts bad work or refuses good work                         | **Known cases:** changes whose outcome is certain, good and bad ones. A change to the judge is merged only when it gets every one of them right                                                                   |
+| The judge accepts bad work or refuses good work                         | **Known cases:** the judge must reject known bad work and must refuse no more known good work than the previous version                                                                                           |
 | A verdict is wrong and nobody notices                                   | **A second look:** after every 30 finished results, 10 accepted ones, drawn at random, and the failed ones, at most 10 of them, are read again by an agent of another provider. It isn't told which option it was |
 | A weak option was lucky, which gets likelier with every candidate tried | **A second win:** before a switch, the winner has to pass again on tasks no candidate has seen. One set of tasks judges at most five candidates                                                                   |
 | The tasks got easier, not the option better                             | **Both at the same time:** after a switch, 1 of 10 normal tasks still goes to the former option. Urgent and sensitive tasks never do                                                                              |
 | The switch didn't bring what the comparison promised                    | **A promise:** each switch writes down beforehand what it should bring, and is checked after 30 results and after 30 days. The share of kept promises is the grade of the measure                                 |
 | The numbers get better and the work doesn't                             | **Numbers that don't decide,** shown beside the verdict: review findings, removed or weaker tests, the size of changes, changes per issue, and faults that users met                                              |
+
+The first [audit fixtures](../draft/testdata/repair-audit.json) replay confirmed fixes from
+[devantler-tech/monorepo#4838](https://github.com/devantler-tech/monorepo/issues/4838#issuecomment-8146621158).
+The tests also move each repair outside the seven-day window to check that it leaves the original verdict alone. Bug reports and
+the independently checked good cases still need fixtures of their own.
 
 **When the measure fails.** Few failures, or none, are no reason to skip the second look: the accepted results decide. If the
 second look finds more than 2 wrong verdicts among the 10 accepted results, if it is missing, or if it is older than 60 results,

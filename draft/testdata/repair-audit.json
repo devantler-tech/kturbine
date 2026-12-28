@@ -1,0 +1,18 @@
+[
+  {
+    "repository": "devantler-tech/platform",
+    "pull": 8249,
+    "merged_at": "2026-12-22T22:35:58Z",
+    "repair": 8328,
+    "repair_merged_at": "2026-12-23T17:19:39Z",
+    "outcome": "repaired"
+  },
+  {
+    "repository": "devantler-tech/.github",
+    "pull": 1427,
+    "merged_at": "2026-12-28T01:18:09Z",
+    "repair": 1428,
+    "repair_merged_at": "2026-12-28T01:26:47Z",
+    "outcome": "repaired"
+  }
+]
