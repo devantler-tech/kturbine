@@ -31,9 +31,10 @@ const (
 // Verdict says what became of a draft. A draft that was kept after 7 days gets a second
 // and last verdict after 30: kept or repaired. Nothing else changes.
 type Verdict struct {
-	Time time.Time `json:"time"`
-	Pull string    `json:"pull"`
-	Fate Fate      `json:"fate"`
+	Time        time.Time `json:"time"`
+	Pull        string    `json:"pull"`
+	Fate        Fate      `json:"fate"`
+	RuleVersion int       `json:"ruleVersion,omitempty"`
 }
 
 type line struct {

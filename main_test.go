@@ -15,6 +15,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/devantler-tech/kturbine/cascade"
+	"github.com/devantler-tech/kturbine/records"
 )
 
 // bench is one engine with scripted agents, GitHub, claims and containers.
@@ -168,6 +171,63 @@ func (b *bench) read(name string) string {
 }
 
 const good = `{"id":"o/r#7","type":"fix","prompt":"Count to two."}`
+
+func TestJudgeRecordsRuleVersion(t *testing.T) {
+	c := config{State: t.TempDir()}
+	c.GitHub.TokenFile = c.path("token")
+	if err := os.WriteFile(c.GitHub.TokenFile, []byte("test"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"data":{"repository":{"nameWithOwner":"o/r","issue":{},"pullRequest":{"state":"MERGED","mergedAt":"2026-01-01T00:00:00Z"}}}}`)
+	}))
+	defer server.Close()
+	c.GitHub.API = server.URL
+	book, err := records.Open(c.path("records"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, pull := range []string{"o/r#9", "o/r#10"} {
+		if err := book.Add(cascade.Record{Task: "o/r#7", Pull: pull, Outcome: cascade.Accepted}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := book.Judge(records.Verdict{Time: time.Date(2026, 1, 8, 0, 0, 0, 0, time.UTC), Pull: "o/r#9", Fate: records.Kept}); err != nil {
+		t.Fatal(err)
+	}
+	if err := book.Close(); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(c.path("records"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	now := func() time.Time { return time.Date(2026, 1, 9, 0, 0, 0, 0, time.UTC) }
+	if err := c.judge(t.Context(), &out, now); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.ReadFile(c.path("records"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasPrefix(after, before) || bytes.Contains(before, []byte(`"ruleVersion"`)) {
+		t.Fatal("existing unversioned verdict was altered")
+	}
+	var saved struct {
+		Verdict struct {
+			Fate        string `json:"fate"`
+			Pull        string `json:"pull"`
+			RuleVersion int    `json:"ruleVersion"`
+		} `json:"verdict"`
+	}
+	if err := json.Unmarshal(after[len(before):], &saved); err != nil {
+		t.Fatal(err)
+	}
+	if saved.Verdict.Fate != "kept" || saved.Verdict.Pull != "o/r#10" || saved.Verdict.RuleVersion < 1 {
+		t.Fatalf("expected a versioned verdict, got %+v", saved.Verdict)
+	}
+}
 
 func TestTheProgram(t *testing.T) {
 	b := newBench(t)

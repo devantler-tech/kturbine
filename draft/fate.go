@@ -11,6 +11,9 @@ import (
 	"github.com/devantler-tech/kturbine/records"
 )
 
+// FateRuleVersion identifies how Fate interprets the available evidence.
+const FateRuleVersion = 1
+
 // A draft is looked at so long after it was merged or closed.
 const (
 	firstLook  = 7 * 24 * time.Hour
