@@ -57,6 +57,7 @@ kturbine -config <settings> -judge             # records what became of the draf
 kturbine -config <settings> -report            # prints what an accepted result costs with each option
 kturbine -config <settings> -repeat <list>     # tries merged changes again with every option
 kturbine -config <settings> -report -repeat <list>   # prints what those tries show
+kturbine market-import models.dev snapshot.json > after.json
 kturbine market-changes before.json after.json     # compares two saved public model catalogs
 ```
 
@@ -67,6 +68,11 @@ Leave an unknown price out and supply zero for a published zero price.
 The report lists new entries, observed field changes and entries missing from the newer file. A missing
 entry calls for a source check. A provider's stated retirement date is a separate field.
 The command reads both files before reporting and leaves engine settings and the saved catalogs untouched.
+
+`market-import` reads a saved [models.dev v1 catalog](https://github.com/anomalyco/models.dev#api-reference) and writes that array
+to standard output. It keeps published text token prices and named reasoning effort levels. Prices
+omitted by the source stay unknown. A toggle or token budget does not supply a named effort level,
+and the source does not supply retirement dates. Import both snapshots separately before comparing them.
 
 Without `-draft` it still starts the agent, uses up a run and takes the claim on GitHub for that time. The run counts as
 held. The `config` type in `main.go` describes the settings. A task is `{"id": "owner/repository#7", "type": "fix", "difficulty": "small", "prompt": "..."}`.

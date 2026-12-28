@@ -126,8 +126,13 @@ func main() {
 }
 
 func command(ctx context.Context, args []string, out io.Writer, plans map[string]checks.Plan) error {
-	if len(args) > 0 && args[0] == "market-changes" {
-		return reportMarketChanges(args[1:], out)
+	if len(args) > 0 {
+		switch args[0] {
+		case "market-changes":
+			return reportMarketChanges(args[1:], out)
+		case "market-import":
+			return importMarketCatalog(args[1:], out)
+		}
 	}
 	flags := flag.NewFlagSet("kturbine", flag.ContinueOnError)
 	addLane := flags.String("add-lane", "", "start counting the runs of a lane that is new in the settings, and end")
