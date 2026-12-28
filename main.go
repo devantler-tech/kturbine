@@ -312,13 +312,22 @@ func (c *config) choice(choice cascade.Choice) error {
 	if !(choice.Accepted >= 0 && choice.Accepted <= 1) || len(choice.Options) > 1 && choice.Accepted == 0 {
 		return errors.New("several options need accepted, the share that has to be accepted, above 0 and up to 1")
 	}
-	if err := c.options(choice.Options); err != nil {
-		return err
+	lists := [][]cascade.Workflow{choice.Options}
+	for difficulty, proven := range choice.Proven {
+		if !difficulty.Known() || len(proven) == 0 || choice.Accepted == 0 {
+			return fmt.Errorf("proven %q needs a known difficulty, an option, and accepted above 0", difficulty)
+		}
+		lists = append(lists, proven)
 	}
-	for _, flow := range choice.Options {
-		for _, step := range flow.Steps {
-			if c.Lanes[step.Lane].Closed {
-				return fmt.Errorf("lane %q is closed, so its agent can't get the code of an open issue", step.Lane)
+	for _, list := range lists {
+		if err := c.options(list); err != nil {
+			return err
+		}
+		for _, flow := range list {
+			for _, step := range flow.Steps {
+				if c.Lanes[step.Lane].Closed {
+					return fmt.Errorf("lane %q is closed, so its agent can't get the code of an open issue", step.Lane)
+				}
 			}
 		}
 	}
@@ -561,7 +570,7 @@ func (c *config) run(ctx context.Context, out io.Writer, plans map[string]checks
 		return err
 	}
 	task.Prompt += work.Instructions
-	record, err := engine.Run(ctx, *task, book.Next(task.Type, task.Difficulty, c.Workflows[task.Type].Options))
+	record, err := engine.Run(ctx, *task, c.pick(book, *task))
 	if errors.Is(err, cascade.ErrStillRunning) || errors.Is(err, cascade.ErrUnsettled) {
 		left := insist(ctx, finish)
 		if err = errors.Join(err, left); left == nil {

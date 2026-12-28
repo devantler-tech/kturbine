@@ -25,7 +25,7 @@ func (c *config) report(out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	results := book.Results(c.ListPrices)
+	results := book.Results(c.ListPrices, 0)
 	table := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	_, _ = fmt.Fprintln(table, "TYPE\tDIFFICULTY\tOPTION\tFINISHED\tACCEPTED\tRUNS\tPER ACCEPTED: RUNS\tLIST PRICE\tPAID\t9 OF 10 DONE IN\tUNMEASURED\tWAITING\tHELD\tLOST\tSTEPS")
 	for _, r := range results {
