@@ -180,7 +180,7 @@ func TestTheWholeChain(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = book.Close() }()
-	if got := book.Results(nil); len(got) != 1 || got[0].Waiting != 1 || got[0].Lost != 0 || len(book.Waiting()) != 1 || book.Waiting()[0].Pull != "o/r#5" {
+	if got := book.Results(nil, 0); len(got) != 1 || got[0].Waiting != 1 || got[0].Lost != 0 || len(book.Waiting()) != 1 || book.Waiting()[0].Pull != "o/r#5" {
 		t.Fatalf("%+v %v", got, book.Waiting())
 	}
 	if left, err := store.Left(); err != nil || len(left) != 0 {
