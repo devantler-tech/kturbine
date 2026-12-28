@@ -570,13 +570,6 @@ func (c *config) run(ctx context.Context, out io.Writer, plans map[string]checks
 		return err
 	}
 	task.Prompt += work.Instructions
-	if !task.Urgent {
-		urgent, err := github.Urgent(ctx, *task)
-		if err != nil { // never a reason to leave the task undone
-			fmt.Fprintln(os.Stderr, "kturbine: the task counts as not urgent:", err)
-		}
-		task.Urgent = urgent
-	}
 	option, spared, err := c.pick(book, *task, time.Now())
 	if err != nil {
 		return err
