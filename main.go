@@ -200,12 +200,6 @@ func command(ctx context.Context, args []string, out io.Writer, plans map[string
 		if err := usable(task.Prompt); err != nil {
 			return fmt.Errorf("task: %w", err)
 		}
-		if task.Difficulty == "" {
-			task.Difficulty = cascade.Sensitive
-		}
-		if !task.Difficulty.Known() {
-			return fmt.Errorf("task: there is no difficulty %q", task.Difficulty)
-		}
 	}
 	return c.run(ctx, out, plans, task, nil, *open)
 }
@@ -561,7 +555,7 @@ func (c *config) run(ctx context.Context, out io.Writer, plans map[string]checks
 		return err
 	}
 	task.Prompt += work.Instructions
-	record, err := engine.Run(ctx, *task, book.Next(task.Type, task.Difficulty, c.Workflows[task.Type].Options))
+	record, err := engine.Run(ctx, *task, book.Next(task.Type, c.Workflows[task.Type].Options))
 	if errors.Is(err, cascade.ErrStillRunning) || errors.Is(err, cascade.ErrUnsettled) {
 		left := insist(ctx, finish)
 		if err = errors.Join(err, left); left == nil {

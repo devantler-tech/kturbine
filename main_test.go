@@ -383,12 +383,11 @@ func TestBadSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	for task, want := range map[string]string{
-		`{"id":"o/other#7","type":"fix","prompt":"x"}`:                 "no checks",
-		`{"id":"o/r#7","type":"feat","prompt":"x"}`:                    "no workflow",
-		`{"id":"o/r#7","type":"fix","prompt":" /x"}`:                   "start with a slash",
-		`{"id":"o/r#7","type":"fix","prompt":" "}`:                     "prompt is empty",
-		`{"id":"o/r#7","type":"fix","prompt":"x","difficulty":"easy"}`: "no difficulty \"easy\"",
-		`{"id":"o/r#7","type":"fix","prompt":"x"} {"id":"o/r#8"}`:      "more than one",
+		`{"id":"o/other#7","type":"fix","prompt":"x"}`:            "no checks",
+		`{"id":"o/r#7","type":"feat","prompt":"x"}`:               "no workflow",
+		`{"id":"o/r#7","type":"fix","prompt":" /x"}`:              "start with a slash",
+		`{"id":"o/r#7","type":"fix","prompt":" "}`:                "prompt is empty",
+		`{"id":"o/r#7","type":"fix","prompt":"x"} {"id":"o/r#8"}`: "more than one",
 	} {
 		if _, err := b.start(t, "-task", b.file(t, "task", task)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v", task, err)
@@ -506,7 +505,7 @@ func TestOptionsTakeTurns(t *testing.T) {
 	}
 	// The held run was no turn. One that finished is.
 	raw, _ := os.ReadFile(b.path("state/records"))
-	b.file(t, "state/records", string(raw)+`{"run":{"task":"o/r#1","type":"fix","difficulty":"sensitive","steps":[{"lane":"plan","model":"m","effort":"high"}],"outcome":"rejected"}}`+"\n")
+	b.file(t, "state/records", string(raw)+`{"run":{"task":"o/r#1","type":"fix","steps":[{"lane":"plan","model":"m","effort":"high"}],"outcome":"rejected"}}`+"\n")
 	b.effort = "low"
 	if out, err = b.start(t, "-task", task); err != nil || !strings.Contains(out, `"workflow": "b"`) || !strings.Contains(out, "shown only") {
 		t.Fatalf("%v\n%s", err, out)
