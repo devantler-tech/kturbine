@@ -25,7 +25,7 @@ func (c *config) report(out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	results := book.Results(c.ListPrices, 0)
+	results := book.Results(c.ListPrices)
 	table := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	_, _ = fmt.Fprintln(table, "TYPE\tDIFFICULTY\tOPTION\tFINISHED\tACCEPTED\tRUNS\tPER ACCEPTED: RUNS\tLIST PRICE\tPAID\t9 OF 10 DONE IN\tUNMEASURED\tWAITING\tHELD\tLOST\tSTEPS")
 	for _, r := range results {
@@ -50,7 +50,7 @@ func (c *config) report(out io.Writer) error {
 			done = r.NineOfTen.Round(time.Second).String()
 		}
 		name := r.Name
-		if !slices.ContainsFunc(slices.Concat(c.Workflows[r.Type].Options, c.Workflows[r.Type].Proven[r.Difficulty]), func(o cascade.Workflow) bool { return slices.Equal(o.Steps, r.Steps) }) {
+		if !slices.ContainsFunc(c.Workflows[r.Type].Options, func(o cascade.Workflow) bool { return slices.Equal(o.Steps, r.Steps) }) {
 			name += " (not in the settings)"
 		}
 		_, _ = fmt.Fprintf(table, "%s\t%s\t%s\t%d\t%s\t%d\t%s\t%s\t%s\t%s\t%d\t%d\t%d\t%d\t%s\n",
@@ -98,19 +98,15 @@ func each(cost budget.Micro, r records.Result) budget.Micro {
 }
 
 // suggest names the cheapest option that reaches the required share, or says why none. For
-// sensitive tasks it names the one with the highest share. Where options are proven, only they get
-// tasks, so only they are compared.
+// sensitive tasks it names the one with the highest share.
 func suggest(kind string, difficulty cascade.Difficulty, choice cascade.Choice, results []records.Result) (string, error) {
-	options := choice.Options
-	if proven := choice.Proven[difficulty]; len(proven) > 0 {
-		options = proven
-	}
-	if len(options) < 2 {
+	if len(choice.Options) < 2 {
 		return "", errors.New("there is only one option")
 	}
 	var able []records.Result
 	money, tokens := false, false
-	for _, option := range options {
+	sensitive := difficulty == cascade.Sensitive // here only counts what was accepted, whatever it cost
+	for _, option := range choice.Options {
 		i := slices.IndexFunc(results, func(r records.Result) bool {
 			return r.Type == kind && r.Difficulty == difficulty && slices.Equal(r.Steps, option.Steps)
 		})
@@ -122,10 +118,10 @@ func suggest(kind string, difficulty cascade.Difficulty, choice cascade.Choice, 
 			return "", fmt.Errorf("%q has %d finished tasks, and fewer than %d are too few", option.Name, done, enough)
 		}
 		r := results[i]
-		if r.NoPrice != "" {
+		if r.NoPrice != "" && !sensitive {
 			return "", fmt.Errorf("listPrices has no %q", r.NoPrice)
 		}
-		if r.NoTokens != "" {
+		if r.NoTokens != "" && !sensitive {
 			return "", fmt.Errorf("nobody said how many tokens %q used with %q", r.NoTokens, option.Name)
 		}
 		r.Name = option.Name
@@ -134,17 +130,15 @@ func suggest(kind string, difficulty cascade.Difficulty, choice cascade.Choice, 
 			able = append(able, r)
 		}
 	}
-	if money && tokens {
+	if money && tokens && !sensitive {
 		return "", errors.New("money and subscription runs can't be compared")
 	}
 	if len(able) == 0 {
 		return "", errors.New("no option reaches the required share")
 	}
 	return slices.MinFunc(able, func(a, b records.Result) int {
-		if difficulty == cascade.Sensitive { // here price does not count, only what was accepted
-			if by := cmp.Compare(b.Share(), a.Share()); by != 0 {
-				return by
-			}
+		if sensitive {
+			return cmp.Compare(b.Share(), a.Share())
 		}
 		return cmp.Compare(each(a.Paid+a.Worth, a), each(b.Paid+b.Worth, b)) // one of the two is zero
 	}).Name, nil

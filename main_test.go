@@ -451,9 +451,6 @@ func TestBadChoices(t *testing.T) {
 	}
 	options := func(accepted float64, all ...any) any { return map[string]any{"accepted": accepted, "options": all} }
 	a, c := option("a", "plan", "m", "high"), option("c", "other", "m", "low")
-	proven := func(difficulty string, accepted float64, all ...any) any {
-		return map[string]any{"accepted": accepted, "options": []any{a}, "proven": map[string]any{difficulty: all}}
-	}
 	for want, value := range map[string]any{
 		"needs an option":          options(0.5),
 		"needs a name":             options(0, option("", "plan", "m", "high")),
@@ -466,10 +463,6 @@ func TestBadChoices(t *testing.T) {
 		"several options need":     options(1.1, a, c),
 		`"a" and "b" are the same`: options(1, a, option("b", "plan", "m", "high")),
 		`"a" and "a" are the same`: options(1, a, option("a", "other", "m", "high")),
-		`proven "easy" needs`:      proven("easy", 0.5, a),
-		`proven "large" needs a known difficulty, an option`:               proven("large", 0.5),
-		`proven "small" needs a known difficulty, an option, and accepted`: proven("small", 0, a),
-		`there is no lane "gone"`:                                          proven("small", 0.5, option("a", "gone", "m", "high")),
 	} {
 		b.config["workflows"] = map[string]any{"fix": value}
 		if _, err := b.start(t, "-create"); err == nil || !strings.Contains(err.Error(), want) {

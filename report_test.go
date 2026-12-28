@@ -5,6 +5,9 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/devantler-tech/kturbine/cascade"
+	"github.com/devantler-tech/kturbine/records"
 )
 
 // did is what an option did: finished tasks with their outcome, and what one session used.
@@ -135,14 +138,6 @@ func TestTheReportKeepsDifficultiesApart(t *testing.T) {
 			t.Errorf("%q is missing in\n%s", want, out)
 		}
 	}
-	// Options that are only proven are in the settings too, and they are what is compared.
-	b.config["workflows"] = map[string]any{"fix": map[string]any{"accepted": 0.8, "options": []any{option("max")}, "proven": map[string]any{"small": []any{option("low"), option("high")}}}}
-	if out, err = b.start(t, "-report"); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out, `fix small: suggests "low"`) || strings.Count(out, "not in the settings") != 3 { // large low, sensitive low and high
-		t.Errorf("the proven options are missing in\n%s", out)
-	}
 }
 
 func TestARecordSaysHowHardAndHowUrgent(t *testing.T) {
@@ -159,6 +154,20 @@ func TestARecordSaysHowHardAndHowUrgent(t *testing.T) {
 		}
 		if got := b.read("state/records"); strings.Count(got, want) != 2 { // its start and its end
 			t.Errorf("%s is not in both records:\n%s", want, got)
+		}
+	}
+}
+
+func TestSensitiveTasksAreComparedWithoutTheirCost(t *testing.T) {
+	step := func(lane string) []cascade.Step { return []cascade.Step{{Lane: lane, Model: lane}} }
+	choice := cascade.Choice{Accepted: 0.8, Options: []cascade.Workflow{{Name: "plan", Steps: step("plan")}, {Name: "paid", Steps: step("paid")}}}
+	for difficulty, want := range map[cascade.Difficulty]string{"sensitive": "paid", "small": ""} {
+		results := []records.Result{
+			{Type: "fix", Difficulty: difficulty, Steps: step("plan"), Finished: 30, Accepted: 27, Runs: 30, Worth: 1, NoPrice: "plan"},
+			{Type: "fix", Difficulty: difficulty, Steps: step("paid"), Finished: 30, Accepted: 29, Paid: 1000},
+		}
+		if got, err := suggest("fix", difficulty, choice, results); got != want || (err == nil) != (want != "") {
+			t.Errorf("%s: suggests %q, %v", difficulty, got, err)
 		}
 	}
 }

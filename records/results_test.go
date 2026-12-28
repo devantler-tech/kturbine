@@ -54,14 +54,14 @@ func TestWhatAnAcceptedResultCosts(t *testing.T) {
 		{Type: "fix", Name: "w", Steps: both, Finished: 4, Accepted: 2, Runs: 7, Unmeasured: 2, Worth: 3*2300 + 4*23000, Waiting: 1, Held: 1, Lost: 1},
 		{Type: "fix", Name: "w", Steps: []cascade.Step{large}, Finished: 1, Paid: 7},
 	}
-	if got := b.Results(prices, 0); !reflect.DeepEqual(got, want) {
+	if got := b.Results(prices); !reflect.DeepEqual(got, want) {
 		t.Fatalf("got  %+v\nwant %+v", got, want)
 	}
 	for missing, prices := range map[string]map[string]Prices{
 		"large": {"small": prices["small"]},
 		"small": {"large": prices["large"], "small": {Input: 1, Cached: 1, Output: 1}}, // what was written has no price
 	} {
-		if got := b.Results(prices, 0)[0].NoPrice; got != missing {
+		if got := b.Results(prices)[0].NoPrice; got != missing {
 			t.Errorf("the price of %q is missing, not of %s", got, missing)
 		}
 	}
@@ -69,10 +69,10 @@ func TestWhatAnAcceptedResultCosts(t *testing.T) {
 	// Nobody ever said what the large one used here, so the small one's figures say too little.
 	run("9", cascade.Rejected, "", []cascade.Attempt{{Step: small, Tokens: tokens}, {Step: large}}, large, small)
 	want = append(want, Result{Type: "fix", Name: "w", Steps: []cascade.Step{large, small}, Finished: 1, Runs: 2, Unmeasured: 1, Worth: 2 * 2300, NoTokens: "large"})
-	if got := b.Results(prices, 0); !reflect.DeepEqual(got, want) {
+	if got := b.Results(prices); !reflect.DeepEqual(got, want) {
 		t.Fatalf("got  %+v\nwant %+v", got, want)
 	}
-	if got := b.Results(map[string]Prices{"small": prices["small"]}, 0)[2].NoPrice; got != "large" {
+	if got := b.Results(map[string]Prices{"small": prices["small"]})[2].NoPrice; got != "large" {
 		t.Errorf("the price of %q is missing, not of the unmeasured one", got)
 	}
 
@@ -85,7 +85,7 @@ func TestWhatAnAcceptedResultCosts(t *testing.T) {
 		t.Fatal(err)
 	}
 	seen, err := Read(path)
-	if err != nil || !reflect.DeepEqual(seen.Results(prices, 0), want) {
+	if err != nil || !reflect.DeepEqual(seen.Results(prices), want) {
 		t.Fatalf("read %v", err)
 	}
 	if seen.Add(cascade.Record{}) == nil {
@@ -143,38 +143,9 @@ func TestNineOfTenAreDoneIn(t *testing.T) {
 					}
 				}
 			}
-			if got := b.Results(nil, 0)[0].NineOfTen; got != tc.want {
+			if got := b.Results(nil)[0].NineOfTen; got != tc.want {
 				t.Fatalf("got %v, want %v", got, tc.want)
 			}
 		})
-	}
-}
-
-func TestOnlyTheLatestTasksCount(t *testing.T) {
-	b, err := Open(filepath.Join(t.TempDir(), "records"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = b.Close() }()
-	// Task 1 failed first and was solved last. Task 9 has a draft without a verdict, so it is not finished.
-	for i, task := range []string{"1", "2", "3", "1", "9"} {
-		run := cascade.Record{Task: task, Type: "fix", Outcome: cascade.Rejected}
-		if i >= 3 {
-			run.Outcome, run.Pull = cascade.Accepted, "o/r#9"+task
-		}
-		if err := b.Add(run); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := b.Judge(Verdict{Time: time.Unix(1, 0), Pull: "o/r#91", Fate: Kept}); err != nil {
-		t.Fatal(err)
-	}
-	for last, want := range map[int][2]int{0: {3, 1}, 1: {1, 1}, 2: {2, 1}, 5: {3, 1}} {
-		if r := b.Results(nil, last)[0]; [2]int{r.Finished, r.Accepted} != want {
-			t.Errorf("the last %d: %d finished and %d accepted, not %v", last, r.Finished, r.Accepted, want)
-		}
-	}
-	if b.Failed("1") != 1 || b.Failed("9") != 0 {
-		t.Error("the failed tries are wrong")
 	}
 }
