@@ -154,3 +154,17 @@ func TestARecordSaysHowHardAndHowUrgent(t *testing.T) {
 		}
 	}
 }
+
+func TestThePriorityIsLookedUp(t *testing.T) {
+	b := newBench(t)
+	b.priority = `{"data":{"repository":{"issue":{"issueFieldValues":{"nodes":[{"name":"Urgent","field":{"name":"Priority"}}]}}}}}`
+	if _, err := b.start(t, "-create"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.start(t, "-task", b.file(t, "task", good)); err != nil {
+		t.Logf("the run ended with: %v", err)
+	}
+	if got := b.read("state/records"); strings.Count(got, `"urgent":true`) != 2 {
+		t.Errorf("the records don't say that it is urgent:\n%s", got)
+	}
+}

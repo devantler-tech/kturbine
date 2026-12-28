@@ -54,9 +54,9 @@ kturbine -config <settings> -report -repeat <list>   # prints what those tries s
 
 Without `-draft` it still starts the agent, uses up a run and takes the claim on GitHub for that time. The run counts as
 held. The `config` type in `main.go` describes the settings. A task is `{"id": "owner/repository#7", "type": "fix", "difficulty": "small", "prompt": "..."}`.
-`difficulty` is `small`, `large` or `sensitive`, as [the design](docs/design.md) defines them. Without it the task counts as `sensitive`. An
-urgent task also has `"urgent": true`. Both are recorded, and they decide which
-option the task gets. See below.
+`difficulty` is `small`, `large` or `sensitive`, as [the design](docs/design.md) defines them. Without it the task counts as `sensitive`. The
+engine looks up whether the Priority of its issue is Urgent, and `"urgent": true` says it without the lookup. If the lookup fails, the
+task counts as not urgent. Both are recorded, and they decide which option the task gets. See below.
 The agent is told the repository and the issue's number, but not the issue's text.
 While something of the last start is not over, it tries again every minute and starts nothing new. If you stop it, start
 it again within two hours, or the claim lapses.
