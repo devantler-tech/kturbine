@@ -1,0 +1,150 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"time"
+)
+
+// marketAddress is the public list that the daily run reads. It is fixed here, so nothing in a list can change where we read.
+const marketAddress = "https://models.dev/api.json"
+
+// marketListLimit is far above the size of the list, and keeps a broken answer from filling the memory.
+const marketListLimit = 64 << 20
+
+type marketReport struct {
+	// ReadOn is when the list that is in use was read. It stays the same on a day the source fails.
+	ReadOn  string         `json:"readOn,omitempty"`
+	Models  int            `json:"models"`
+	Changes []marketChange `json:"changes"`
+	Problem string         `json:"problem,omitempty"`
+	marketChoice
+}
+
+// updateMarket reads the public list once, keeps it in the file when it is good, and reports what changed and what is worth
+// a test. On a bad day the last good list stays as it was. The report says so, and the command ends with an error.
+func updateMarket(ctx context.Context, address string, args []string, out io.Writer) error {
+	if len(args) != 2 {
+		return errors.New("usage: kturbine market-update rules.json catalog.json")
+	}
+	rules, err := readMarketRules(args[0])
+	if err != nil {
+		return err
+	}
+	report, catalog, problem := readMarketDay(ctx, address, args[1])
+	if len(catalog) == 0 {
+		return problem
+	}
+	if problem != nil {
+		report.Problem = problem.Error()
+	}
+	report.marketChoice, err = rules.choose(catalog)
+	return errors.Join(problem, err, json.NewEncoder(out).Encode(report))
+}
+
+// readMarketDay returns the list to use: today's when it is good, and otherwise the last good one with the error.
+func readMarketDay(ctx context.Context, address, path string) (marketReport, map[marketModelID]marketModel, error) {
+	report := marketReport{Changes: []marketChange{}}
+	last, err := readMarketCatalog(path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+	case err != nil:
+		return report, nil, fmt.Errorf("the last good list: %w", err)
+	default:
+		info, err := os.Stat(path)
+		if err != nil {
+			return report, nil, err
+		}
+		report.ReadOn, report.Models = info.ModTime().UTC().Format(time.RFC3339), len(last)
+	}
+	today, err := fetchMarketCatalog(ctx, address)
+	if err != nil {
+		return report, last, err
+	}
+	changes := compareMarketCatalogs(last, today)
+	if last != nil {
+		if err := checkMarketJump(last, changes); err != nil {
+			return report, last, err
+		}
+		report.Changes = changes
+	}
+	if err := writeMarketCatalog(path, today); err != nil {
+		return report, last, err
+	}
+	report.ReadOn, report.Models = time.Now().UTC().Format(time.RFC3339), len(today)
+	return report, today, nil
+}
+
+func fetchMarketCatalog(ctx context.Context, address string) (map[marketModelID]marketModel, error) {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return nil, err
+	}
+	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	response, err := client.Do(request)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("the source answered %d", response.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(response.Body, marketListLimit+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > marketListLimit {
+		return nil, errors.New("the list is too large")
+	}
+	models, err := importModelsDev(bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	return indexMarketModels(models)
+}
+
+// checkMarketJump refuses a list that is suddenly very different: a fifth of the models is gone, or the prices of half of
+// them changed. That is more likely a fault or a new format than the market.
+func checkMarketJump(last map[marketModelID]marketModel, changes []marketChange) error {
+	missing, prices := 0, 0
+	for _, change := range changes {
+		if slices.Contains(change.Changes, "missing") {
+			missing++
+		}
+		if slices.Contains(change.Changes, "prices") {
+			prices++
+		}
+	}
+	if missing*5 > len(last) || prices*2 > len(last) {
+		return fmt.Errorf("the list is suddenly very different: of %d models, %d are gone and %d have another price",
+			len(last), missing, prices)
+	}
+	return nil
+}
+
+// writeMarketCatalog replaces the file in one step, so a stop in between leaves the last good list.
+func writeMarketCatalog(path string, catalog map[marketModelID]marketModel) error {
+	models := slices.SortedFunc(maps.Values(catalog), func(a, b marketModel) int {
+		return compareMarketModelIDs(a.marketModelID, b.marketModelID)
+	})
+	file, err := os.CreateTemp(filepath.Dir(path), ".market-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(file.Name()) }()
+	if err := errors.Join(json.NewEncoder(file).Encode(models), file.Sync(), file.Close()); err != nil {
+		return err
+	}
+	return os.Rename(file.Name(), path)
+}

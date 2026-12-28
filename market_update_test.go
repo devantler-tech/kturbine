@@ -1,0 +1,140 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// marketSource serves a list that a test can change between two days. Without an answer it sends the reader elsewhere.
+type marketSource struct {
+	t       *testing.T
+	address string
+	rules   string
+	list    string
+	answer  string
+}
+
+func newMarketSource(t *testing.T) *marketSource {
+	t.Helper()
+	source := &marketSource{t: t, answer: modelsDevList(10)}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/elsewhere":
+			_, _ = fmt.Fprint(w, modelsDevList(9))
+		case source.answer == "":
+			http.Redirect(w, r, "/elsewhere", http.StatusFound)
+		default:
+			_, _ = fmt.Fprint(w, source.answer)
+		}
+	}))
+	t.Cleanup(server.Close)
+	source.address = server.URL
+	source.rules = writeMarketFixture(t, t.TempDir(), "rules.json", marketRulesFixture)
+	source.list = filepath.Join(t.TempDir(), "last.json")
+	return source
+}
+
+// modelsDevList has the model in use, at the given price, and others that are dearer.
+func modelsDevList(price int, more ...string) string {
+	const abilities = `"tool_call":true,"reasoning":true,"limit":{"context":200000}`
+	models := []string{fmt.Sprintf(`"today":{"id":"today","cost":{"input":%d,"output":50},%s}`, price, abilities)}
+	for _, name := range append([]string{"b", "c", "d", "e"}, more...) {
+		models = append(models, fmt.Sprintf(`%q:{"id":%q,"cost":{"input":100,"output":500},%s}`, name, name, abilities))
+	}
+	return `{"home":{"id":"home","models":{` + strings.Join(models, ",") + `}}}`
+}
+
+func (s *marketSource) run() (marketReport, error) {
+	s.t.Helper()
+	var out bytes.Buffer
+	runError := updateMarket(s.t.Context(), s.address, []string{s.rules, s.list}, &out)
+	var report marketReport
+	if err := json.Unmarshal(out.Bytes(), &report); err != nil {
+		s.t.Fatalf("no report: %v, after %v", err, runError)
+	}
+	return report, runError
+}
+
+func TestMarketUpdateReportsWhatChanged(t *testing.T) {
+	source := newMarketSource(t)
+	first, err := source.run()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first.Changes) != 0 || first.Models != 5 || first.ReadOn == "" || first.Problem != "" || len(first.Rejected) != 4 {
+		t.Errorf("the first day has nothing to compare with: %+v", first)
+	}
+	source.answer = modelsDevList(9, "f")
+	second, err := source.run()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changes := second.Changes; len(changes) != 2 || changes[0].Model != "f" || changes[0].Changes[0] != "new" ||
+		changes[1].Model != "today" || changes[1].Changes[0] != "prices" {
+		t.Errorf("want a new model and a new price, got %+v", changes)
+	}
+}
+
+func TestMarketUpdateKeepsTheLastGoodList(t *testing.T) {
+	source := newMarketSource(t)
+	if _, err := source.run(); err != nil {
+		t.Fatal(err)
+	}
+	good, err := os.ReadFile(source.list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	yesterday := time.Now().Add(-24 * time.Hour).Truncate(time.Second)
+	for name, answer := range map[string]string{
+		"no models":      "{}",
+		"a page":         "<html></html>",
+		"most are gone":  `{"home":{"id":"home","models":{"today":{"id":"today"}}}}`,
+		"other prices":   strings.NewReplacer(`"input":1`, `"input":2`, `"output":5`, `"output":6`).Replace(modelsDevList(10)),
+		"sent elsewhere": "",
+	} {
+		source.answer = answer
+		if err := os.Chtimes(source.list, yesterday, yesterday); err != nil {
+			t.Fatal(err)
+		}
+		report, err := source.run()
+		if err == nil {
+			t.Errorf("%s: the command should end with an error", name)
+		}
+		if report.Problem == "" || len(report.Changes) != 0 || report.ReadOn != yesterday.UTC().Format(time.RFC3339) || len(report.Rejected) != 4 {
+			t.Errorf("%s: the report should name the problem and go on with the last good list: %+v", name, report)
+		}
+		if text, err := os.ReadFile(source.list); err != nil || !bytes.Equal(text, good) {
+			t.Errorf("%s: the last good list was changed", name)
+		}
+	}
+	if files, err := os.ReadDir(filepath.Dir(source.list)); err != nil || len(files) != 1 {
+		t.Errorf("only the list should be left: %v, %v", files, err)
+	}
+}
+
+func TestMarketUpdateStopsWithoutAListToUse(t *testing.T) {
+	for name, saved := range map[string]string{"never read": "", "damaged": "["} {
+		source := newMarketSource(t)
+		if saved != "" {
+			// A damaged list hides what changed, so it needs a person, although the source answers.
+			writeMarketFixture(t, filepath.Dir(source.list), "last.json", saved)
+		} else {
+			source.answer = "{}"
+		}
+		var out bytes.Buffer
+		if err := updateMarket(t.Context(), source.address, []string{source.rules, source.list}, &out); err == nil || out.Len() != 0 {
+			t.Errorf("%s: want an error and no report, got %v and %s", name, err, &out)
+		}
+		if text, _ := os.ReadFile(source.list); string(text) != saved {
+			t.Errorf("%s: the list was changed to %q", name, text)
+		}
+	}
+}

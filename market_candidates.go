@@ -57,12 +57,9 @@ func reportMarketCandidates(args []string, out io.Writer) error {
 	if len(args) != 2 {
 		return errors.New("usage: kturbine market-candidates rules.json catalog.json")
 	}
-	var rules marketRules
-	if err := read(args[0], &rules); err != nil {
-		return fmt.Errorf("rules: %w", err)
-	}
-	if err := rules.check(); err != nil {
-		return fmt.Errorf("rules: %w", err)
+	rules, err := readMarketRules(args[0])
+	if err != nil {
+		return err
 	}
 	catalog, err := readMarketCatalog(args[1])
 	if err != nil {
@@ -73,6 +70,18 @@ func reportMarketCandidates(args []string, out io.Writer) error {
 		return err
 	}
 	return json.NewEncoder(out).Encode(choice)
+}
+
+func readMarketRules(path string) (marketRules, error) {
+	var rules marketRules
+	err := read(path, &rules)
+	if err == nil {
+		err = rules.check()
+	}
+	if err != nil {
+		err = fmt.Errorf("rules: %w", err)
+	}
+	return rules, err
 }
 
 func (r marketRules) check() error {
