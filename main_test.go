@@ -19,9 +19,8 @@ import (
 
 // bench is one engine with scripted agents, GitHub, claims and containers.
 type bench struct {
-	priority string // what GitHub answers about it
-	dir      string
-	config   map[string]any
+	dir    string
+	config map[string]any
 
 	mu     sync.Mutex
 	asked  int
@@ -48,7 +47,7 @@ func (b *bench) file(t *testing.T, name, text string) string {
 }
 
 func newBench(t *testing.T) *bench {
-	b := &bench{priority: `{"errors":[{"message":"no fields"}]}`, dir: t.TempDir(), model: "m", effort: "high"}
+	b := &bench{dir: t.TempDir(), model: "m", effort: "high"}
 	if err := os.MkdirAll(b.path("origin/o/r"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -111,11 +110,6 @@ func newBench(t *testing.T) *bench {
 				b.deaf--
 				answer = `{"errors":[{"message":"no"}]}`
 			}
-			b.mu.Unlock()
-		}
-		if strings.Contains(string(raw), "issueFieldValues") {
-			b.mu.Lock()
-			answer = b.priority
 			b.mu.Unlock()
 		}
 		if strings.Contains(string(raw), "mutation") {
