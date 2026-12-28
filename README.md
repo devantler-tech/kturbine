@@ -95,6 +95,7 @@ It reads no network and starts nothing. The rules are a reviewed file:
   "reviewed": ["other"],
   "contextTokens": 200000,
   "tokens": {"input": 20000, "cached": 900000, "written": 60000, "output": 15000},
+  "paidAsInput": {"other": ["written"]},
   "saving": 0.2
 }
 ```
@@ -103,6 +104,8 @@ It reads no network and starts nothing. The rules are a reviewed file:
   leaves out counts as a no.
 - `tokens` is what a typical task uses. At public prices the candidate has to be cheaper than a model in use by the share in
   `saving`, or be newer than one from the same provider and not dearer.
+- A model needs a price for every kind of token in `tokens`. Some providers bill `cached` or `written` tokens as input and list no
+  price for them. Name such a provider in `paidAsInput`, once somebody has read that on its price page.
 - When a model in use has an end date, a newer one from its provider goes first, at any price.
 - `plans` and `reviewed` name providers whose terms and handling of data somebody has read and accepted. For any other provider
   the recommendation says that this is missing.

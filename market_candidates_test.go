@@ -15,6 +15,7 @@ const marketRulesFixture = `{
 	"plans": ["home"],
 	"reviewed": ["known"],
 	"contextTokens": 100000,
+	"paidAsInput": {"home":["cached","written"],"known":["cached","written"],"strange":["cached","written"],"never":["cached","written"]},
 	"tokens": {"input":100,"cached":1000,"written":100,"output":100},
 	"saving": 0.2
 }`
@@ -113,6 +114,46 @@ func TestMarketCandidatesCountUnknownAsNo(t *testing.T) {
 	}
 }
 
+func TestMarketCandidatesNeedEveryPrice(t *testing.T) {
+	today := marketEntry("home", "today", 10, 50, "")
+	entry := func(prices string) string {
+		return strings.Replace(marketEntry("other", "cheap", 1, 1, ""), `"output":1`, `"output":1`+prices, 1)
+	}
+	for prices, known := range map[string]bool{"": false, `,"cached":1`: false, `,"written":1`: false, `,"cached":1,"written":1`: true} {
+		choice, err := chooseFrom(t, marketRulesFixture, today, entry(prices))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := len(choice.Recommend) == 1; got != known {
+			t.Errorf("with the prices %q: want a candidate: %t, got %+v", prices, known, choice)
+		}
+	}
+	unused := strings.Replace(marketRulesFixture, `"cached":1000,"written":100`, `"cached":0,"written":0`, 1)
+	if choice, err := chooseFrom(t, unused, today, entry("")); err != nil || len(choice.Recommend) != 1 {
+		t.Errorf("a kind that no task uses needs no price: %+v, %v", choice, err)
+	}
+}
+
+func TestReleasedLater(t *testing.T) {
+	for _, trial := range []struct {
+		date, other string
+		want        bool
+	}{
+		{"2026-07", "2026-06", true},
+		{"2026-07", "2026-06-30", true},
+		{"2026-07-01", "2026-06", true},
+		{"2026-06-30", "2026-06", false},
+		{"2026-06", "2026-06-01", false},
+		{"2026-06-01", "2026-06-01", false},
+		{"2026-06-01", "", false},
+		{"", "2026-06-01", false},
+	} {
+		if got := releasedLater(trial.date, trial.other); got != trial.want {
+			t.Errorf("%q after %q: got %t", trial.date, trial.other, got)
+		}
+	}
+}
+
 func TestMarketCandidatesPutASuccessorFirst(t *testing.T) {
 	rules := strings.Replace(marketRulesFixture, `"model":"today"}]`, `"model":"today"},{"provider":"home","model":"gone"}]`, 1)
 	choice, err := chooseFrom(t, rules,
@@ -142,6 +183,7 @@ func TestMarketCandidatesRefuseWhatTheyCannotCompare(t *testing.T) {
 		"no provider to avoid":     {strings.Replace(marketRulesFixture, `{"provider":"never"}`, `{"model":"x"}`, 1), today},
 		"a kind left out":          {strings.Replace(marketRulesFixture, `"cached":1000,`, "", 1), today},
 		"an unknown kind":          {strings.Replace(marketRulesFixture, `"cached":1000`, `"cached":1000,"audio":1`, 1), today},
+		"output paid as input":     {strings.Replace(marketRulesFixture, `{"home":["cached",`, `{"home":["output",`, 1), today},
 		"tokens below zero":        {strings.Replace(marketRulesFixture, `"cached":1000`, `"cached":-1`, 1), today},
 		"a bad release date":       {marketRulesFixture, marketEntry("home", "today", 10, 50, `,"releasedOn":"soon"`)},
 	} {

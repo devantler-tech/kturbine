@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -24,6 +25,8 @@ type marketRules struct {
 	ContextTokens int `json:"contextTokens"`
 	// Tokens is a typical task's use of each kind: input, cached, written and output.
 	Tokens map[string]float64 `json:"tokens"`
+	// PaidAsInput names, for a provider, the kinds that it bills as input and gives no price for: cached or written.
+	PaidAsInput map[string][]string `json:"paidAsInput"`
 	// Saving is the smallest share an option has to be cheaper by, such as 0.2.
 	Saving float64 `json:"saving"`
 }
@@ -93,6 +96,13 @@ func (r marketRules) check() error {
 	}
 	if len(r.Tokens) != 4 || r.Tokens["input"] == 0 || r.Tokens["output"] == 0 {
 		return errors.New("tokens needs input and output above 0, and no other kinds than cached and written")
+	}
+	for provider, kinds := range r.PaidAsInput {
+		for _, kind := range kinds {
+			if !marketName(provider) || kind != "cached" && kind != "written" {
+				return errors.New("paidAsInput needs a provider with cached or written")
+			}
+		}
 	}
 	return nil
 }
@@ -181,7 +191,7 @@ func (r marketRules) compare(model marketModel, today []marketOption) marketCand
 		if share := cost / used.cost; i == 0 || share < candidate.share {
 			candidate.share = share
 		}
-		newer := model.Provider == used.Provider && used.ReleasedOn != "" && model.ReleasedOn > used.ReleasedOn
+		newer := model.Provider == used.Provider && releasedLater(model.ReleasedOn, used.ReleasedOn)
 		switch {
 		case newer && used.RetireOn != "":
 			candidate.successor = true
@@ -195,16 +205,26 @@ func (r marketRules) compare(model marketModel, today []marketOption) marketCand
 	return candidate
 }
 
-// cost is what a typical task costs at public prices. It only serves to compare. Tokens without a price of their own for
-// the cache are paid as input. A model that is listed as free has no price to compare.
+// releasedLater is true when one date is certainly after the other. A day in a month isn't later than that month.
+func releasedLater(date, other string) bool {
+	return other != "" && date > other && !strings.HasPrefix(date, other)
+}
+
+// cost is what a typical task costs at public prices. It only serves to compare. Without a price for every kind of token a
+// task uses, the cost isn't known. A model that is listed as free has no price to compare either.
 func (r marketRules) cost(model marketModel) (float64, bool) {
-	input, output := model.Prices["input"], model.Prices["output"]
-	if input == nil || output == nil {
-		return 0, false
-	}
-	sum := *input*r.Tokens["input"] + *output*r.Tokens["output"]
-	for _, kind := range []string{"cached", "written"} {
-		price := cmp.Or(model.Prices[kind], input)
+	sum := 0.0
+	for _, kind := range []string{"input", "cached", "written", "output"} {
+		price := model.Prices[kind]
+		if price == nil && slices.Contains(r.PaidAsInput[model.Provider], kind) {
+			price = model.Prices["input"]
+		}
+		if price == nil {
+			if r.Tokens[kind] > 0 {
+				return 0, false
+			}
+			continue
+		}
 		sum += *price * r.Tokens[kind]
 	}
 	return sum, sum > 0
