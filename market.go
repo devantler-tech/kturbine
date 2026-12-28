@@ -126,6 +126,9 @@ func compareMarketCatalogs(before, after map[marketModelID]marketModel) []market
 		if !slices.Equal(previous.ReasoningLevels, current.ReasoningLevels) {
 			changed = append(changed, "reasoningLevels")
 		}
+		if previous.ReleasedOn != current.ReleasedOn {
+			changed = append(changed, "releasedOn")
+		}
 		if previous.RetireOn != current.RetireOn {
 			changed = append(changed, "retireOn")
 		}
