@@ -27,7 +27,7 @@ func (d did) records(level string) string {
 			used = ""
 		}
 		step := `{"lane":"plan","model":"m","effort":"` + level + `"}`
-		fmt.Fprintf(&lines, `{"run":{"task":%q,"type":"fix","workflow":"old name","steps":[%s],"outcome":%q,"pull":%q,"attempts":[{"step":%s,%s"costMicroUSD":%d}]}}`+"\n", task, step, outcome, pull, step, used, d.paid)
+		fmt.Fprintf(&lines, `{"run":{"task":%q,"type":"fix","workflow":"old name","steps":[%s],"outcome":%q,"pull":%q,"attempts":[{"step":%s,%s"costMicroUSD":%d,"seconds":60}]}}`+"\n", task, step, outcome, pull, step, used, d.paid)
 		if pull != "" {
 			fmt.Fprintf(&lines, `{"verdict":{"time":"2026-01-01T00:00:00Z","pull":%q,"fate":"kept"}}`+"\n", pull)
 		}
@@ -42,7 +42,7 @@ func TestTheReport(t *testing.T) {
 		price     string
 		want      []string
 	}{
-		"the cheapest that reaches it": {good, did{kept: 30, output: 1300}, "m", []string{`suggests "low"`, "24 (80%)", "$0.0125", "$0.0130"}},
+		"the cheapest that reaches it": {good, did{kept: 30, output: 1300}, "m", []string{`suggests "low"`, "24 (80%)", "$0.0125", "$0.0130", "9 OF 10 DONE IN", "1m0s"}},
 		// Its sessions are cheaper, but too many of them fail.
 		"with its failed attempts": {good, did{kept: 30, output: 1200}, "m", []string{`suggests "high"`, "$0.0125", "$0.0120"}},
 		"not good enough":          {did{kept: 23, rejected: 7, output: 1}, did{kept: 30, output: 9000}, "m", []string{`suggests "high"`}},

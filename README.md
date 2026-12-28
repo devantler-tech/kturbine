@@ -107,6 +107,8 @@ also while the engine works. It changes nothing: a new choice is a reviewed chan
   **Paid** is real money. The two are never added up.
 - For **unmeasured** runs nobody said how many tokens they used, for example because the agent got stuck. Each counts as much as the
   option's dearest run that is known. If nobody ever said it for one of the option's models and levels, there is no suggestion.
+- **9 of 10 done in** is the time in which nine of ten finished tasks had their accepted draft, with failed tries and checks. The time
+  a task waited before its first run is not in it. There is a dash if fewer than nine of ten were accepted, because then the others were never done.
 - **Waiting** tasks have a draft without a verdict.
 - **Held** and **lost** are runs. They say nothing about a model. An agent that began and ran out of time is not held: that is a failed
   attempt, like an unusable answer. It is held if its harness had not yet named the model and the level, because then nobody knows

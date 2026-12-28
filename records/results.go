@@ -3,6 +3,7 @@ package records
 import (
 	"cmp"
 	"slices"
+	"time"
 
 	"github.com/devantler-tech/kturbine/budget"
 	"github.com/devantler-tech/kturbine/cascade"
@@ -36,6 +37,9 @@ type Result struct {
 	// used, such as when an agent got stuck. Each counts as much as the dearest that is known.
 	Runs, Unmeasured int
 	Worth, Paid      budget.Micro
+	// NineOfTen is the time in which nine of ten finished tasks had their accepted draft, with
+	// their failed tries and the checks. It is zero if fewer were accepted, or nobody measured it.
+	NineOfTen time.Duration
 	// With one of these Worth is too low: a model without a public price in the settings, and
 	// one of whose runs nobody ever said what they used.
 	NoPrice, NoTokens string
@@ -46,6 +50,7 @@ type Result struct {
 
 	dearest map[cascade.Step]budget.Micro // the measured runs, by step
 	silent  map[cascade.Step]int          // the unmeasured ones
+	times   []time.Duration               // what each accepted task took
 }
 
 // Share is the part of the finished tasks that was accepted.
@@ -101,7 +106,11 @@ func (b *Book) Results(prices map[string]Prices) []Result {
 				r.NoTokens = step.Model
 			}
 		}
-		r.dearest, r.silent = nil, nil
+		slices.Sort(r.times)
+		if last := (9*r.Finished+9)/10 - 1; last >= 0 && last < len(r.times) {
+			r.NineOfTen = r.times[last]
+		}
+		r.dearest, r.silent, r.times = nil, nil, nil
 		sums = append(sums, *r)
 	}
 	slices.SortStableFunc(sums, func(a, b Result) int { return cmp.Compare(a.Type, b.Type) })
@@ -124,6 +133,9 @@ func (r *Result) add(runs []cascade.Record, fates map[string]Fate, prices map[st
 	r.Finished++
 	if accepted {
 		r.Accepted++
+		if took := took(runs); took > 0 {
+			r.times = append(r.times, took)
+		}
 	}
 	for _, run := range runs {
 		attempts := run.Attempts
@@ -149,4 +161,22 @@ func (r *Result) add(runs []cascade.Record, fates map[string]Fate, prices map[st
 			r.dearest[a.Step] = max(r.dearest[a.Step], worth)
 		}
 	}
+}
+
+// took is how long the finished runs of a task worked, or zero if one of them does not say.
+// Then the task counts as not done in time, so an option never looks faster than it was.
+func took(runs []cascade.Record) time.Duration {
+	var all float64
+	for _, run := range runs {
+		if len(run.Attempts) == 0 {
+			return 0
+		}
+		for _, a := range run.Attempts {
+			if a.Seconds <= 0 {
+				return 0
+			}
+			all += a.Seconds
+		}
+	}
+	return time.Duration(all * float64(time.Second))
 }
