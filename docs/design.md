@@ -211,6 +211,38 @@ If fewer than 24 of the last 30 are accepted, the old setting comes back at once
 **Look again** when a provider changes a model, a level or a price, when the agents' instructions or the size limits change
 much, and otherwise after every 30 more finished tasks.
 
+## Is the measure itself right?
+
+A weak measure is worse than none, because it makes a step back look like progress. So the measure has to prove itself, as the
+options do. Until it has, no option is switched automatically. **Not built yet:** the steps are in [#57](https://github.com/devantler-tech/kturbine/issues/57).
+
+| What can go wrong                                                       | What shows it                                                                                                                                                                          |
+|-------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| The judge accepts bad work or refuses good work                         | **Known cases:** changes whose outcome is certain, good and bad ones. A change to the judge is merged only when it gets every one of them right                                        |
+| A verdict is wrong and nobody notices                                   | **A second look:** after every 30 finished results, 10 accepted and 10 failed ones, drawn at random, are read again by an agent of another provider. It isn't told which option it was |
+| A weak option was lucky, which gets likelier with every candidate tried | **A second win:** before a switch, the winner has to pass again on tasks no candidate has seen. One set of tasks judges at most five candidates                                        |
+| The tasks got easier, not the option better                             | **Both at the same time:** after a switch, 1 of 10 normal tasks still goes to the former option. Urgent and sensitive tasks never do                                                   |
+| The switch didn't bring what the comparison promised                    | **A promise:** each switch writes down beforehand what it should bring, and is checked after 30 results and after 30 days. The share of kept promises is the grade of the measure      |
+| The numbers get better and the work doesn't                             | **Numbers that don't decide,** shown beside the verdict: review findings, removed or weaker tests, the size of changes, changes per issue, and faults that users met                   |
+
+**When the measure fails.** If the second look finds more than 2 wrong verdicts among the 10 accepted results, if it is missing, or
+if it is older than 60 results, nothing switches automatically and today's choices stay. If one of the numbers that don't decide gets
+clearly worse while the verdict gets better, the switch waits until the reason is known.
+
+**How the measure gets better:**
+
+- Every wrong verdict that is found becomes a known case, so the same mistake can't come back. The second look finds faults in the
+  rules. It never corrects a single verdict, because then a model's opinion would decide.
+- The measure has a version, and every verdict names it. A new version runs beside the old one on the same results. It takes over
+  only if it makes fewer mistakes on the known cases and on the results that were read again.
+- Then the last results are judged again with the new version. A switch it wouldn't have made is tested again.
+- The measure never changes during a comparison, and never together with an option.
+- A minimum, such as 24 of 30, can go up with a reviewed change. It goes down only when the maintainer says so.
+
+**Delivery speed.** The time to a usable draft compares options. For people who wait, the whole way counts: from the moment work could
+start until it is live. That is measured apart, stage by stage, because most of it is waiting that no model changes. The longest wait
+is shortened first, and the share of accepted results must not fall because of it. See [devantler-tech/monorepo#5803](https://github.com/devantler-tech/monorepo/issues/5803).
+
 ## Nothing runs twice or unseen
 
 Two things keep a task from being worked on or paid for twice. The engine takes the same claim every other agent takes
