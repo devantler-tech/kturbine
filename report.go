@@ -25,7 +25,7 @@ func (c *config) report(out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	results := book.Results(c.ListPrices)
+	results, latest := book.Results(c.ListPrices, 0), book.Results(c.ListPrices, enough)
 	table := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	_, _ = fmt.Fprintln(table, "TYPE\tDIFFICULTY\tOPTION\tFINISHED\tACCEPTED\tRUNS\tPER ACCEPTED: RUNS\tLIST PRICE\tPAID\t9 OF 10 DONE IN\tUNMEASURED\tWAITING\tHELD\tLOST\tSTEPS")
 	for _, r := range results {
@@ -50,7 +50,7 @@ func (c *config) report(out io.Writer) error {
 			done = r.NineOfTen.Round(time.Second).String()
 		}
 		name := r.Name
-		if !slices.ContainsFunc(c.Workflows[r.Type].Options, func(o cascade.Workflow) bool { return slices.Equal(o.Steps, r.Steps) }) {
+		if !slices.ContainsFunc(slices.Concat(c.Workflows[r.Type].Options, c.Workflows[r.Type].Proven[r.Difficulty]), func(o cascade.Workflow) bool { return slices.Equal(o.Steps, r.Steps) }) {
 			name += " (not in the settings)"
 		}
 		_, _ = fmt.Fprintf(table, "%s\t%s\t%s\t%d\t%s\t%d\t%s\t%s\t%s\t%s\t%d\t%d\t%d\t%d\t%s\n",
@@ -67,7 +67,11 @@ func (c *config) report(out io.Writer) error {
 	for _, kind := range kinds {
 		for _, difficulty := range difficulties(kind, results) {
 			name := strings.TrimSpace(kind + " " + string(difficulty))
-			best, why := suggest(kind, difficulty, c.Workflows[kind], results)
+			basis := results
+			if len(c.Workflows[kind].Proven[difficulty]) > 0 {
+				basis = latest // the engine picks among proven options by these
+			}
+			best, why := suggest(kind, difficulty, c.Workflows[kind], basis)
 			which := "cheapest option"
 			if difficulty == cascade.Sensitive {
 				which = "option with the most accepted results"
@@ -98,15 +102,20 @@ func each(cost budget.Micro, r records.Result) budget.Micro {
 }
 
 // suggest names the cheapest option that reaches the required share, or says why none. For
-// sensitive tasks it names the one with the highest share.
+// sensitive tasks it names the one with the highest share. Where options are proven, only they get
+// tasks, so only they are compared.
 func suggest(kind string, difficulty cascade.Difficulty, choice cascade.Choice, results []records.Result) (string, error) {
-	if len(choice.Options) < 2 {
+	options := choice.Options
+	if proven := choice.Proven[difficulty]; len(proven) > 0 {
+		options = proven
+	}
+	if len(options) < 2 {
 		return "", errors.New("there is only one option")
 	}
 	var able []records.Result
 	money, tokens := false, false
 	sensitive := difficulty == cascade.Sensitive // here only counts what was accepted, whatever it cost
-	for _, option := range choice.Options {
+	for _, option := range options {
 		i := slices.IndexFunc(results, func(r records.Result) bool {
 			return r.Type == kind && r.Difficulty == difficulty && slices.Equal(r.Steps, option.Steps)
 		})
