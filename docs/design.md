@@ -144,10 +144,10 @@ names the difficulty, the situation and the option, so the next look at the resu
 ## Comparing options
 
 The offline market report compares two saved catalogs and shows public observations by provider and
-model. The importer converts a saved models.dev catalog into that format after checking its identities,
-text prices and named reasoning levels. It produces evidence to check against provider documentation
-before selecting an experiment. The workflow settings and accepted-result comparisons continue to
-govern which options run.
+model. The importer converts saved models.dev and OpenRouter catalogs into that format. OpenRouter
+observations use OpenRouter's own model identifiers and base text token rates. These observations
+are checked against provider documentation before selecting an experiment. The workflow settings
+and accepted-result comparisons govern which options run.
 
 Options are compared per kind of task, in two stages. The rule below was
 written before the first result. Changing it later needs new tasks.

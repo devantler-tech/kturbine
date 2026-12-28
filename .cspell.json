@@ -57,6 +57,7 @@
     "nowarn",
     "numstat",
     "opencontainers",
+    "openrouter",
     "organisation",
     "pids",
     "procinfo",

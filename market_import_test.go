@@ -85,3 +85,86 @@ func TestMarketImportRefusesInvalidSource(t *testing.T) {
 		})
 	}
 }
+
+func TestOpenRouterImportFeedsMarketChanges(t *testing.T) {
+	dir := t.TempDir()
+	const source = `{"data":[
+		{"id":"vendor/model:free","pricing":{"prompt":"0","completion":"0"}},
+		{"id":"vendor/model","pricing":{"prompt":"0.0000025","completion":"0.00001",
+			"input_cache_read":"0.0000005","input_cache_write":"0.00000125","request":"0.01"},
+			"supported_parameters":["reasoning"],"expiration_date":"2027-01-31T12:00:00Z"},
+		{"id":"openrouter/auto","pricing":{"prompt":"-1","completion":"-1"}}
+	],"links":{"next":null}}`
+	importCatalog := func(name, contents string) string {
+		t.Helper()
+		path := writeMarketFixture(t, dir, name+".source.json", contents)
+		var out bytes.Buffer
+		if err := command(t.Context(), []string{"market-import", "openrouter", path}, &out, nil); err != nil {
+			t.Fatal(err)
+		}
+		return writeMarketFixture(t, dir, name+".json", out.String())
+	}
+	before := importCatalog("before", source)
+	after := importCatalog("after", strings.Replace(source, `"completion":"0.00001"`, `"completion":"0.00002"`, 1))
+	catalog, err := readMarketCatalog(before)
+	if err != nil {
+		t.Fatal(err)
+	}
+	model := catalog[marketModelID{Provider: "openrouter", Model: "vendor/model"}]
+	for kind, want := range map[string]float64{"input": 2.5, "output": 10, "cached": 0.5, "written": 1.25} {
+		if price := model.Prices[kind]; price == nil || *price != want {
+			t.Errorf("want %s to be %g per million tokens", kind, want)
+		}
+	}
+	if len(model.Prices) != 4 || len(model.ReasoningLevels) != 0 || model.RetireOn != "2027-01-31" {
+		t.Errorf("unexpected observations: %+v", model)
+	}
+	free := catalog[marketModelID{Provider: "openrouter", Model: "vendor/model:free"}]
+	if price := free.Prices["input"]; price == nil || *price != 0 || len(free.Prices) != 2 {
+		t.Errorf("free variant should keep explicit zero prices: %+v", free)
+	}
+	dynamic, ok := catalog[marketModelID{Provider: "openrouter", Model: "openrouter/auto"}]
+	if !ok || len(dynamic.Prices) != 0 {
+		t.Errorf("dynamic router should have no fixed prices: %+v", dynamic)
+	}
+	var out bytes.Buffer
+	if err := command(t.Context(), []string{"market-changes", before, after}, &out, nil); err != nil {
+		t.Fatal(err)
+	}
+	var changes []marketChange
+	if err := json.Unmarshal(out.Bytes(), &changes); err != nil {
+		t.Fatal(err)
+	}
+	if len(changes) != 1 || changes[0].marketModelID != model.marketModelID ||
+		!slices.Equal(changes[0].Changes, []string{"prices"}) || changes[0].After.Prices["output"] == nil ||
+		*changes[0].After.Prices["output"] != 20 {
+		t.Errorf("want one output price change, got %s", &out)
+	}
+}
+
+func TestOpenRouterImportRefusesInvalidSnapshot(t *testing.T) {
+	dir := t.TempDir()
+	const model = `{"id":"vendor/model","pricing":{"prompt":"0","completion":"0"}}`
+	for _, trial := range []struct{ name, body, problem string }{
+		{"empty", `{"data":[]}`, "catalog has no models"},
+		{"partial page", `{"data":[` + model + `],"links":{"next":"https://example.invalid"}}`, "paginated"},
+		{"duplicate ID", `{"data":[` + model + `,` + model + `]}`, "duplicate model"},
+		{"missing model ID", `{"data":[{"pricing":{"prompt":"0","completion":"0"}}]}`, "model ID"},
+		{"missing price", `{"data":[{"id":"vendor/model","pricing":{"prompt":"0"}}]}`, "prompt and completion"},
+		{"mixed dynamic price", `{"data":[{"id":"vendor/model","pricing":{"prompt":"-1","completion":"0"}}]}`, "invalid public price"},
+		{"invalid price", `{"data":[{"id":"vendor/model","pricing":{"prompt":"NaN","completion":"0"}}]}`, "invalid public price"},
+		{"invalid retirement", `{"data":[{"id":"vendor/model","pricing":{"prompt":"0","completion":"0"},"expiration_date":"2027-02-31"}]}`, "retireOn"},
+	} {
+		t.Run(trial.name, func(t *testing.T) {
+			path := writeMarketFixture(t, dir, "source.json", trial.body)
+			var out bytes.Buffer
+			err := command(t.Context(), []string{"market-import", "openrouter", path}, &out, nil)
+			if err == nil || !strings.Contains(err.Error(), trial.problem) {
+				t.Fatalf("want %q, got %v", trial.problem, err)
+			}
+			if out.Len() != 0 {
+				t.Errorf("import emitted a partial catalog: %s", &out)
+			}
+		})
+	}
+}
