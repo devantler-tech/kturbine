@@ -13,7 +13,8 @@ func TestMarketImportFeedsMarketChanges(t *testing.T) {
 	const source = `{
 		"second": {"id":"second","models":{"other":{"id":"other","release_date":"soon","reasoning":false,"limit":{"context":0}}}},
 		"first": {"id":"first","api":"https://example.invalid","models":{
-			"vendor/example": {"id":"vendor/example","release_date":"2026-11","cost":{"input":0,"output":2,"cache_read":0.25,"cache_write":0.5},
+			"vendor/example": {"id":"vendor/example","release_date":"2026-11","cost":{"input":0,"output":2,"cache_read":0.25,"cache_write":0.5,
+				"tiers":[{"input":1,"output":4,"tier":{"type":"context","size":32000}},{"input":9,"output":9,"tier":{"type":"region","size":1}}]},
 				"tool_call":true,"reasoning":true,"limit":{"context":64000},
 				"reasoning_options":[{"type":"toggle"},{"type":"effort","values":["low",null,"high","low"]}]}
 		}}
@@ -37,6 +38,14 @@ func TestMarketImportFeedsMarketChanges(t *testing.T) {
 	for name, want := range map[string]float64{"input": 0, "output": 2, "cached": 0.25, "written": 0.5} {
 		if got := first.Prices[name]; got == nil || *got != want {
 			t.Errorf("price %s was not imported as %g", name, want)
+		}
+	}
+	if len(first.LongPrices) != 1 || first.LongPrices[0].AboveTokens != 32000 {
+		t.Fatalf("want the one price for long requests: %+v", first.LongPrices)
+	}
+	for name, want := range map[string]float64{"input": 1, "output": 4, "cached": 0.25, "written": 0.5} {
+		if got := first.LongPrices[0].Prices[name]; got == nil || *got != want {
+			t.Errorf("price %s of a long request was not imported as %g", name, want)
 		}
 	}
 	if !slices.Equal(first.ReasoningLevels, []string{"high", "low"}) || first.RetireOn != "" {

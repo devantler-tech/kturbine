@@ -84,6 +84,24 @@ func TestMarketCandidatesAreSortedIntoGroups(t *testing.T) {
 	}
 }
 
+// The rules ask for a context of 100,000 tokens, so a price that starts below that is what a task pays.
+func TestMarketCandidatesPayThePriceOfALongRequest(t *testing.T) {
+	long := func(above int, input float64) string {
+		return fmt.Sprintf(`{"aboveTokens":%d,"prices":{"input":%g,"output":50}}`, above, input)
+	}
+	choice, err := chooseFrom(t, marketRulesFixture,
+		marketEntry("home", "today", 10, 50, ""),
+		marketEntry("home", "dear-when-long", 1, 5, `,"longPrices":[`+long(99999, 10)+","+long(1000, 1)+"]"),
+		marketEntry("home", "dear-beyond-our-size", 1, 5, `,"longPrices":[`+long(100000, 10)+"]"),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := candidateNames(choice.Test); !slices.Equal(got, []string{"home/dear-beyond-our-size"}) {
+		t.Errorf("wrong tests: %v", got)
+	}
+}
+
 func TestMarketCandidatesCountUnknownAsNo(t *testing.T) {
 	const today = `{"provider":"home","model":"today","prices":{"input":10,"output":50}}`
 	valid := marketEntry("home", "good", 1, 1, "")

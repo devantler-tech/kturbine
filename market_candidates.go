@@ -21,7 +21,7 @@ type marketRules struct {
 	Plans []string `json:"plans"`
 	// Reviewed names other providers whose terms and data handling are reviewed and accepted.
 	Reviewed []string `json:"reviewed"`
-	// ContextTokens is the smallest context our tasks fit in.
+	// ContextTokens is the smallest context our tasks fit in. A price for long requests counts when it starts below that.
 	ContextTokens int `json:"contextTokens"`
 	// Tokens is a typical task's use of each kind: input, cached, written and output.
 	Tokens map[string]float64 `json:"tokens"`
@@ -219,14 +219,26 @@ func releasedLater(date, other string) bool {
 	return other != "" && date > other && !strings.HasPrefix(date, other)
 }
 
+// pricesFor returns the prices of a request of that size. Some models cost more for every token of a long request.
+func (m marketModel) pricesFor(tokens int) map[string]*float64 {
+	prices, above := m.Prices, 0
+	for _, long := range m.LongPrices {
+		if long.AboveTokens < tokens && long.AboveTokens > above {
+			prices, above = long.Prices, long.AboveTokens
+		}
+	}
+	return prices
+}
+
 // cost is what a typical task costs at public prices. It only serves to compare. Without a price for every kind of token a
 // task uses, the cost isn't known. A model that is listed as free has no price to compare either.
 func (r marketRules) cost(model marketModel) (float64, bool) {
+	prices := model.pricesFor(r.ContextTokens)
 	sum := 0.0
 	for _, kind := range []string{"input", "cached", "written", "output"} {
-		price := model.Prices[kind]
+		price := prices[kind]
 		if price == nil && slices.Contains(r.PaidAsInput[model.Provider], kind) {
-			price = model.Prices["input"]
+			price = prices["input"]
 		}
 		if price == nil {
 			if r.Tokens[kind] > 0 {
