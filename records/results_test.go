@@ -2,6 +2,7 @@ package records
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -98,5 +99,53 @@ func TestWhatAnAcceptedResultCosts(t *testing.T) {
 	}
 	if err := b.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestNineOfTenAreDoneIn(t *testing.T) {
+	// Each task is one try, or a failed one before it, in seconds. Below zero it was never accepted.
+	for name, tc := range map[string]struct {
+		tasks [][]float64
+		want  time.Duration
+	}{
+		"the ninth of ten":        {[][]float64{{9}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {100}}, 9 * time.Second},
+		"with its failed try":     {[][]float64{{1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {50, 9}, {100}}, 59 * time.Second},
+		"one of ten never":        {[][]float64{{1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9}, {-1}}, 9 * time.Second},
+		"two of ten never":        {[][]float64{{1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {-1}, {-1}}, 0},
+		"rounded up, not down":    {[][]float64{{1}, {2}, {3}}, 3 * time.Second},
+		"a try without its time":  {[][]float64{{1}, {0}}, 0},
+		"no finished task at all": {nil, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b, err := Open(filepath.Join(t.TempDir(), "records"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = b.Close() }()
+			// A held run says nothing about the option, and neither does its time.
+			runs := []cascade.Record{{Task: "o/r#held", Type: "fix", Outcome: cascade.Held, Attempts: []cascade.Attempt{{Seconds: 1000}}}}
+			for i, tries := range tc.tasks {
+				for j, seconds := range tries {
+					run := cascade.Record{Task: fmt.Sprintf("o/r#%d", i), Type: "fix", Outcome: cascade.Rejected, Attempts: []cascade.Attempt{{Seconds: max(seconds, -seconds)}}}
+					if j == len(tries)-1 && seconds >= 0 {
+						run.Outcome, run.Pull = cascade.Accepted, fmt.Sprintf("o/r#1%d", i)
+					}
+					runs = append(runs, run)
+				}
+			}
+			for _, run := range runs {
+				if err := b.Add(run); err != nil {
+					t.Fatal(err)
+				}
+				if run.Pull != "" {
+					if err := b.Judge(Verdict{Time: time.Unix(1, 0), Pull: run.Pull, Fate: Kept}); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if got := b.Results(nil)[0].NineOfTen; got != tc.want {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+		})
 	}
 }

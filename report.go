@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/devantler-tech/kturbine/budget"
 	"github.com/devantler-tech/kturbine/cascade"
@@ -26,7 +27,7 @@ func (c *config) report(out io.Writer) error {
 	}
 	results := book.Results(c.ListPrices)
 	table := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	_, _ = fmt.Fprintln(table, "TYPE\tOPTION\tFINISHED\tACCEPTED\tRUNS\tPER ACCEPTED: RUNS\tLIST PRICE\tPAID\tUNMEASURED\tWAITING\tHELD\tLOST\tSTEPS")
+	_, _ = fmt.Fprintln(table, "TYPE\tOPTION\tFINISHED\tACCEPTED\tRUNS\tPER ACCEPTED: RUNS\tLIST PRICE\tPAID\t9 OF 10 DONE IN\tUNMEASURED\tWAITING\tHELD\tLOST\tSTEPS")
 	for _, r := range results {
 		runs, worth, paid := "-", "-", "-"
 		if r.Accepted > 0 {
@@ -44,12 +45,16 @@ func (c *config) report(out io.Writer) error {
 		if r.Finished > 0 {
 			share = fmt.Sprintf("%d (%.0f%%)", r.Accepted, 100*r.Share())
 		}
+		done := "-"
+		if r.NineOfTen > 0 {
+			done = r.NineOfTen.Round(time.Second).String()
+		}
 		name := r.Name
 		if !slices.ContainsFunc(c.Workflows[r.Type].Options, func(o cascade.Workflow) bool { return slices.Equal(o.Steps, r.Steps) }) {
 			name += " (not in the settings)"
 		}
-		_, _ = fmt.Fprintf(table, "%s\t%s\t%d\t%s\t%d\t%s\t%s\t%s\t%d\t%d\t%d\t%d\t%s\n",
-			r.Type, name, r.Finished, share, r.Runs, runs, worth, paid, r.Unmeasured, r.Waiting, r.Held, r.Lost, steps(r.Steps))
+		_, _ = fmt.Fprintf(table, "%s\t%s\t%d\t%s\t%d\t%s\t%s\t%s\t%s\t%d\t%d\t%d\t%d\t%s\n",
+			r.Type, name, r.Finished, share, r.Runs, runs, worth, paid, done, r.Unmeasured, r.Waiting, r.Held, r.Lost, steps(r.Steps))
 	}
 	if err := table.Flush(); err != nil {
 		return err
