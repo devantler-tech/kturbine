@@ -339,18 +339,44 @@ func (s *Store) judge(ctx context.Context, w *Work) (string, error) {
 	return "", nil
 }
 
+// Discard is only called after settlement. Remove the draft note first
+// so a stop in RemoveAll cannot leave a note with no work.json.
+func Discard(dir string) error {
+	if err := os.Remove(filepath.Join(dir, "opening.json")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return os.RemoveAll(dir)
+}
+
 // Left lists the finished work an earlier process left, by task. It removes what
 // cannot have been published: unfinished answers, bad ones and repeats.
 func (s *Store) Left() (map[string][]string, error) {
-	dirs, err := filepath.Glob(filepath.Join(s.Dir, "work-*"))
+	dirs, err := os.ReadDir(s.Dir)
 	if err != nil {
 		return nil, err
 	}
 	left := map[string][]string{}
-	for _, dir := range dirs {
-		if w, err := Load(dir); err == nil && w.Problem == "" && w.Tree != "" && !w.Repeat {
+	for _, entry := range dirs {
+		if !strings.HasPrefix(entry.Name(), "work-") {
+			continue
+		}
+		dir := filepath.Join(s.Dir, entry.Name())
+		w, err := Load(dir)
+		if err == nil && w.Problem == "" && w.Tree != "" && !w.Repeat {
+			if !taskID.MatchString(w.Repo + "#" + w.Issue) {
+				return nil, fmt.Errorf("check the issue in %s/work.json before recovery", dir)
+			}
 			left[w.Repo+"#"+w.Issue] = append(left[w.Repo+"#"+w.Issue], dir)
-		} else if err := os.RemoveAll(dir); err != nil {
+			continue
+		}
+		// Only a missing work file can be a normal stop before the atomic rename.
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("restore access to %s/work.json before recovery: %w", dir, err)
+		}
+		if _, err := os.Lstat(filepath.Join(dir, "opening.json")); !errors.Is(err, os.ErrNotExist) {
+			return nil, errors.Join(fmt.Errorf("check the draft note in %s before discarding work", dir), err)
+		}
+		if err := os.RemoveAll(dir); err != nil {
 			return nil, err
 		}
 	}

@@ -37,9 +37,12 @@ type Verdict struct {
 	RuleVersion int       `json:"ruleVersion,omitempty"`
 }
 
+// Progress is a separate line on purpose. Earlier readers reject it
+// before truncating a torn tail. A second start would replay the task.
 type line struct {
-	Run     *cascade.Record `json:"run,omitempty"`
-	Verdict *Verdict        `json:"verdict,omitempty"`
+	Progress *cascade.Record `json:"progress,omitempty"`
+	Run      *cascade.Record `json:"run,omitempty"`
+	Verdict  *Verdict        `json:"verdict,omitempty"`
 }
 
 // Book is a file that is only ever added to. One engine writes it.
@@ -99,8 +102,13 @@ func (b *Book) parse(raw []byte) (int, error) {
 			break
 		}
 		var l line
-		if err := json.Unmarshal(text, &l); err != nil || (l.Run == nil) == (l.Verdict == nil) {
-			return 0, fmt.Errorf("record %d cannot be read: %w", n+1, errors.Join(err, errors.New("it needs a run or a verdict")))
+		err := json.Unmarshal(text, &l)
+		valid := (l.Run == nil) != (l.Verdict == nil)
+		if p := l.Progress; p != nil {
+			valid = l.Run == nil && l.Verdict == nil && p.Outcome == cascade.Started && len(p.Attempts) > 0
+		}
+		if err != nil || !valid {
+			return 0, fmt.Errorf("record %d cannot be read: %w", n+1, errors.Join(err, errors.New("it needs a run, a checkpoint or a verdict")))
 		}
 		b.lines = append(b.lines, l)
 	}
@@ -115,6 +123,14 @@ func (b *Book) Add(run cascade.Record) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.write(line{Run: &run})
+}
+
+// Checkpoint saves evidence for an unfinished run. It is neither another
+// attempt nor a terminal record and never contributes to a report on its own.
+func (b *Book) Checkpoint(run cascade.Record) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.write(line{Progress: &run})
 }
 
 // Judge saves what became of a draft that a run opened.
@@ -181,6 +197,14 @@ func (b *Book) Unfinished() []cascade.Record {
 	defer b.mu.Unlock()
 	var runs []cascade.Record
 	for _, l := range b.lines {
+		if p := l.Progress; p != nil {
+			for i, r := range runs {
+				if r.Task == p.Task && r.Time.Equal(p.Time) && r.Repeat == p.Repeat {
+					runs[i].Attempts = p.Attempts
+					break
+				}
+			}
+		}
 		if l.Run == nil {
 			continue
 		}

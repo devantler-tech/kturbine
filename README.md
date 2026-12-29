@@ -63,7 +63,8 @@ Real tasks need reviewed settings, a supported repository, kagent and a
 place to run isolated checks. **A task can start an agent and use a run
 even without `-draft`.** There is no need to set this up for either example.
 
-- [Engine commands and settings](docs/engine.md) cover tasks, reports and recovery.
+- [Engine commands and settings](docs/engine.md) cover tasks and reports.
+- [Recover after a stop](docs/engine.md#recover-after-a-stop) before sending a task again.
 - [Design](docs/design.md) explains how KTurbine chooses an option, checks each run
   and compares outcomes.
 - [Contributing](docs/testing.md) lists the parts of the program and the tests.

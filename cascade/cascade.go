@@ -226,7 +226,9 @@ type Engine struct {
 	Discard func(workspace string) error
 	// Save keeps a record for good. A run is saved when it starts and when it ends.
 	Save func(Record) error
-	Now  func() time.Time
+	// Checkpoint preserves attempt evidence before a live draft can be opened.
+	Checkpoint func(Record) error
+	Now        func() time.Time
 
 	unsettled *Record // the run whose end Recover still has to write
 }
@@ -260,6 +262,16 @@ func (e *Engine) Recover(ctx context.Context, lost []Record, left map[string][]s
 		if pull := pulls[record.Task]; pull != "" {
 			record.Outcome, record.Pull = Accepted, pull
 			delete(pulls, record.Task) // one draft belongs to one run
+		}
+		// A confirmed draft settles the last attempt too. No token count
+		// or elapsed time can be inferred for a missing attempt.
+		if len(record.Attempts) > 0 && (record.Outcome == Lost || record.Outcome == Accepted) {
+			record.Attempts = slices.Clone(record.Attempts)
+			a := &record.Attempts[len(record.Attempts)-1]
+			a.Outcome, a.Stopped, a.Detail = record.Outcome, false, ""
+			if record.Outcome == Lost {
+				a.Detail = "the engine stopped before confirming a draft"
+			}
 		}
 		if err := e.Save(record); err != nil {
 			return err
@@ -315,7 +327,7 @@ func (e *Engine) work(ctx context.Context, task Task, flow Workflow) (Record, er
 		return record, fmt.Errorf("record the start: %w", err)
 	}
 	for _, step := range flow.Steps {
-		attempt, err := e.attempt(ctx, run, step, task, &evidence, &record.Pull, &published)
+		attempt, err := e.attempt(ctx, run, step, task, &evidence, &record, &published)
 		if errors.Is(err, ErrStillRunning) {
 			running = err
 		}
@@ -342,7 +354,7 @@ func (e *Engine) work(ctx context.Context, task Task, flow Workflow) (Record, er
 	return record, errors.Join(err, running)
 }
 
-func (e *Engine) attempt(ctx context.Context, run string, step Step, task Task, evidence, pull, published *string) (a Attempt, err error) {
+func (e *Engine) attempt(ctx context.Context, run string, step Step, task Task, evidence *string, record *Record, published *string) (a Attempt, err error) {
 	started, before := e.Now(), e.Ledger.Totals(run).Run
 	a = Attempt{Step: step, Outcome: Held}
 	defer func() {
@@ -388,8 +400,20 @@ func (e *Engine) attempt(ctx context.Context, run string, step Step, task Task, 
 			a.Detail, a.Stopped = fmt.Sprintf("passed, but not published: %v", err), true
 			break
 		}
+		if e.Checkpoint != nil {
+			pending := *record
+			pending.Outcome = Started
+			a.Cost = e.Ledger.Totals(run).Run - before
+			// A crash cannot tell us the time until a usable draft.
+			pending.Attempts = append(slices.Clone(record.Attempts), a)
+			if err := e.Checkpoint(pending); err != nil {
+				a.Detail = fmt.Sprintf("passed, but cannot save attempt before publishing. Check the records disk: %v", err)
+				break
+			}
+		}
 		keep = true
-		if *pull, err = e.Publish(ctx, task, workspace); err != nil {
+		if record.Pull, err = e.Publish(ctx, task, workspace); err != nil {
+			record.Pull = ""
 			keep = errors.Is(err, ErrUnsettled)
 			a.Detail = fmt.Sprintf("passed, but not published: %v", err)
 			if keep {

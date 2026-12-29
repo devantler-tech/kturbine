@@ -79,3 +79,15 @@ repositories. They check the reviewed plans and the registered task list.
 LIVE_CHECKS=1 go test -timeout 80m -run Reviewed ./checks
 TASK_LIST="$PWD/tasks/fix.json" go test -timeout 0 -run List ./checks
 ```
+
+## Check a downgrade
+
+Build the preceding revision with `go build -o /tmp/kturbine-previous .`
+before applying the records change. In the new tree run
+
+```bash
+KTURBINE_PREVIOUS=/tmp/kturbine-previous go test -race -count=1 -v -run '^TestCheckpointDowngrade$' .
+```
+
+The previous reader and writer should refuse the checkpoint without
+changing any ledger, even if a later line was cut short.
