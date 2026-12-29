@@ -58,7 +58,7 @@ func best(proven []cascade.Workflow, accepted float64, difficulty cascade.Diffic
 	}
 	share := func(a, b able) int { return cmp.Compare(b.Share(), a.Share()) }
 	by := func(a, b able) int {
-		return cmp.Compare(each(a.Paid+a.Worth, a.Result), each(b.Paid+b.Worth, b.Result))
+		return compareCost(a.Result, b.Result)
 	}
 	rich := func(a able) bool { return a.PerHour() > 0 && spare(a.Workflow) }
 	unpriced := func(a able) bool { return a.NoPrice != "" }
