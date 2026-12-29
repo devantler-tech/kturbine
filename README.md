@@ -15,7 +15,7 @@ including failed attempts, before changing your agent’s settings.
 Suppose your agent needs to call tools to edit files. Did the catalog stop
 listing tool support for its model?
 
-Use **Linux, Go 1.27.5 and a shell**. From the root of this source tree, run
+Use **Linux or macOS, Go 1.27.5 and a shell**. From the root of this source tree, run
 these two commands. They need no account, agent, cluster or network connection.
 
 ```bash
@@ -44,6 +44,18 @@ Look for `PASS: TestTheWholeChain`. A scripted first answer has no patch.
 The second supplies one. The test checks the resulting Git tree, records a
 simulated draft and releases the task. All services are fakes. Nothing is published.
 
+## Where it is going
+
+A choice before each task, a harness inside each agent’s run, and a scoreboard
+outside the runs: each task gets the provider, the model, the reasoning level
+and the way of paying that are proven for it.
+[The direction](docs/design.md#direction) says why, and
+[the plan](https://github.com/devantler-tech/kturbine/issues/14) has the steps.
+
+It is early. The parts are tested, but KTurbine has not opened a real pull
+request yet. It is written for one organisation’s repositories, scripts and
+agents, and other set-ups need changes in the code.
+
 ## Before running a real task
 
 KTurbine does not attach to an agent already running on your machine.
@@ -53,9 +65,8 @@ even without `-draft`.** There is no need to set this up for either example.
 
 - [Engine commands and settings](docs/engine.md) cover tasks, reports and recovery.
 - [Design](docs/design.md) explains how KTurbine chooses an option, checks each run
-  and compares outcomes. [The plan](https://github.com/devantler-tech/kturbine/issues/14)
-  tracks the work still ahead.
-- [Contributor checks](docs/testing.md) list the optional integration tests.
+  and compares outcomes.
+- [Contributing](docs/testing.md) lists the parts of the program and the tests.
 
 ## Image
 

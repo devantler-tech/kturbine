@@ -3,7 +3,7 @@
 ## What this is
 
 KTurbine runs a coding task on kagent: a cheaper model tries first, the repository's own checks judge the result, and a
-stronger model works once if they fail. [README](README.md) describes the parts and how to use them, and
+stronger model works once if they fail. [Contributing](docs/testing.md) describes the parts, [the engine page](docs/engine.md) how to use them, and
 [the design](docs/design.md) says why they are built this way. Read both before you change anything.
 
 The open work is in the epic [#14](https://github.com/devantler-tech/kturbine/issues/14), in its order.
