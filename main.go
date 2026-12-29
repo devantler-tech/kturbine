@@ -3,8 +3,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"flag"
 	"fmt"
@@ -177,7 +179,7 @@ func command(ctx context.Context, args []string, out io.Writer, plans map[string
 		return fmt.Errorf("settings: %w", err)
 	}
 	if err := c.check(); err != nil {
-		return fmt.Errorf("settings: %w", err)
+		return fmt.Errorf("check the settings in %q: %w", *path, err)
 	}
 	if *create {
 		return c.create()
@@ -251,16 +253,30 @@ func usable(prompt string) error {
 func read(path string, into any) error {
 	file, err := os.Open(path)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w. Check the file path and read permissions", err)
 	}
 	defer func() { _ = file.Close() }()
-	decoder := json.NewDecoder(file)
-	decoder.DisallowUnknownFields() // a misspelt limit would otherwise be no limit
-	if err := decoder.Decode(into); err != nil {
-		return err
+
+	// jsontext rejects repeated object names, including escaped spellings.
+	// Keep the existing field and number decoding for saved files.
+	input := jsontext.NewDecoder(file)
+	raw, err := input.ReadValue()
+	if errors.Is(err, io.EOF) {
+		return fmt.Errorf("%q is empty. Supply one JSON value", path)
 	}
-	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
-		return errors.New("there is more than one value in the file")
+	if err != nil {
+		return fmt.Errorf("check the JSON in %q: %w", path, err)
+	}
+	if _, isConfig := into.(*config); isConfig && raw.Kind() != '{' {
+		return fmt.Errorf("use a JSON object for the settings in %q", path)
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(into); err != nil {
+		return fmt.Errorf("check the JSON in %q: %w", path, err)
+	}
+	if _, err := input.ReadToken(); !errors.Is(err, io.EOF) {
+		return fmt.Errorf("%q has more than one JSON value or trailing data. Keep one value", path)
 	}
 	return nil
 }
@@ -270,13 +286,13 @@ var size = regexp.MustCompile(`^[1-9][0-9]*[mMgG]$`)
 var decimal = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?$`)
 
 func (c *config) check() error {
-	for name, value := range map[string]string{
-		"state": c.State, "stop": c.Stop, "kagent.url": c.Kagent.URL, "github.api": c.GitHub.API,
-		"github.clone": c.GitHub.Clone, "github.tokenFile": c.GitHub.TokenFile, "scripts.claim": c.Scripts.Claim,
-		"scripts.text": c.Scripts.Text, "checks.memory": c.Checks.Memory, "checks.cpus": c.Checks.CPUs,
+	for _, setting := range []struct{ name, value string }{
+		{"state", c.State}, {"stop", c.Stop}, {"kagent.url", c.Kagent.URL}, {"github.api", c.GitHub.API},
+		{"github.clone", c.GitHub.Clone}, {"github.tokenFile", c.GitHub.TokenFile}, {"scripts.claim", c.Scripts.Claim},
+		{"scripts.text", c.Scripts.Text}, {"checks.memory", c.Checks.Memory}, {"checks.cpus", c.Checks.CPUs},
 	} {
-		if value == "" {
-			return fmt.Errorf("%s is missing", name)
+		if strings.TrimSpace(setting.value) == "" {
+			return fmt.Errorf("%s is missing", setting.name)
 		}
 	}
 	// From another directory a relative stop switch would be another file.
@@ -365,6 +381,9 @@ func (c *config) choice(choice cascade.Choice) error {
 // options checks what every option needs, for real work and for repeats.
 func (c *config) options(options []cascade.Workflow) error {
 	for i, flow := range options {
+		if len(flow.Steps) > 2 {
+			return fmt.Errorf("option %q needs one or two steps", flow.Name)
+		}
 		if flow.Name == "" || len(flow.Steps) == 0 {
 			return errors.New("an option needs a name and its steps")
 		}
