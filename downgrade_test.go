@@ -84,7 +84,7 @@ func TestCheckpointDowngrade(t *testing.T) {
 					t.Fatalf("downgrade changed %s", name)
 				}
 			}
-			t.Logf("torn tail %t, %v: %sall three files unchanged", tail != "", extra, out)
+			t.Logf("torn tail %t, %v: %s all three files unchanged", tail != "", extra, out)
 		}
 		book, err := records.Open(file)
 		if err != nil {
