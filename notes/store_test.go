@@ -442,6 +442,7 @@ type testStore struct {
 	writes   int
 	releases int
 	mu       sync.Mutex
+	copy     copyFixture
 }
 
 func newTestStore(t *testing.T) *testStore {
@@ -458,6 +459,10 @@ func (s *testStore) serve(w http.ResponseWriter, r *http.Request) {
 	defer s.mu.Unlock()
 	if r.Header.Get("Authorization") != "Basic kagent-credential-injected" {
 		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	if r.URL.Path == checkpointObject {
+		s.copy.serve(w, r, s.locked && (r.Method == http.MethodGet || r.Header.Get("If") == "("+s.token+")"))
 		return
 	}
 	switch r.Method {

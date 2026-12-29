@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -15,47 +14,62 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 )
 
+// rcloneAddress is how rclone names the address it serves.
+var rcloneAddress = regexp.MustCompile(`http://127\.0\.0\.1:[1-9][0-9]*`)
+
+// startRcloneFixture lets rclone choose its port and reads it from what rclone says. A port
+// that is chosen here and freed for rclone can go to another test in between.
 func startRcloneFixture(t *testing.T, binary, protocol, root string, args ...string) *url.URL {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	address := listener.Addr().String()
-	if err := listener.Close(); err != nil {
-		t.Fatal(err)
-	}
 	ctx, cancel := context.WithCancel(context.Background())
 	command := exec.CommandContext(ctx, binary, append([]string{"serve", protocol, root,
-		"--addr=" + address, "--config=/dev/null", "--cache-dir=" + t.TempDir()}, args...)...)
+		"--addr=127.0.0.1:0", "--config=/dev/null", "--cache-dir=" + t.TempDir()}, args...)...)
+	said, err := command.StderrPipe()
+	if err != nil {
+		cancel()
+		t.Fatal(err)
+	}
 	if err := command.Start(); err != nil {
 		cancel()
 		t.Fatal(err)
 	}
+	address := make(chan string, 1)
+	read := make(chan struct{})
+	go func() {
+		defer close(read)
+		defer close(address)
+		for lines := bufio.NewScanner(said); lines.Scan(); {
+			if found := rcloneAddress.FindString(lines.Text()); found != "" {
+				select {
+				case address <- found:
+				default: // Only the first one is asked for.
+				}
+			}
+		}
+	}()
 	t.Cleanup(func() {
 		cancel()
+		<-read
 		_ = command.Wait()
 	})
-	for retry := 0; retry < 100; retry++ {
-		connection, err := net.DialTimeout("tcp", address, 10*time.Millisecond)
-		if err == nil {
-			_ = connection.Close()
-			result, err := url.Parse("http://" + address)
-			if err != nil {
-				t.Fatal(err)
-			}
-			return result
+	select {
+	case found := <-address:
+		result, err := url.Parse(found)
+		if err != nil || found == "" {
+			t.Fatalf("rclone ended before it named its address: %v", err)
 		}
-		time.Sleep(10 * time.Millisecond)
+		return result
+	case <-time.After(10 * time.Second):
+		t.Fatal("rclone did not name its address")
+		return nil
 	}
-	t.Fatal("rclone fixture did not listen")
-	return nil
 }
 
 // rcloneGateway serves a folder with rclone, behind a gateway that gives each request its credential.
