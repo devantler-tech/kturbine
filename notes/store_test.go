@@ -429,20 +429,23 @@ func TestArchiveCannotReadOrWriteOutsideState(t *testing.T) {
 
 // testStore answers like the WebDAV store and keeps what it was asked.
 type testStore struct {
-	url          string
-	archive      []byte
-	owner        string
-	token        string
-	locked       bool
-	endless      bool
-	failWrite    bool
-	failRenewals int // Leaves that many renewals without an answer.
+	url               string
+	archive           []byte
+	owner             string
+	token             string
+	locked            bool
+	endless           bool
+	failWrite         bool
+	partialWriteBytes int
+	failRenewals      int // Leaves that many renewals without an answer.
 	// timeouts lists the Timeout of each LOCK the store accepts, in order.
-	timeouts []string
-	writes   int
-	releases int
-	mu       sync.Mutex
-	copy     copyFixture
+	timeouts       []string
+	writes         int
+	releases       int
+	mu             sync.Mutex
+	copy           copyFixture
+	staged         copyFixture
+	corruptStaging bool
 }
 
 func newTestStore(t *testing.T) *testStore {
@@ -463,6 +466,14 @@ func (s *testStore) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == checkpointObject {
 		s.copy.serve(w, r, s.locked && (r.Method == http.MethodGet || r.Header.Get("If") == "("+s.token+")"))
+		return
+	}
+	if r.URL.Path == stagedSnapshotObject {
+		if s.endless && s.corruptStaging && r.Method == http.MethodGet {
+			_, _ = io.WriteString(w, "incomplete archive")
+			return
+		}
+		s.staged.serve(w, r, s.endless && (r.Method == http.MethodGet || r.Header.Get("If") == "("+s.token+")"))
 		return
 	}
 	switch r.Method {
@@ -496,6 +507,9 @@ func (s *testStore) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		data, err := io.ReadAll(r.Body)
 		if err != nil || s.failWrite {
+			if s.partialWriteBytes > 0 {
+				s.archive = data[:min(s.partialWriteBytes, len(data))]
+			}
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}

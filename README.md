@@ -38,9 +38,9 @@ repositories, scripts and agents, and other set-ups need changes in the code.
 - `records`: every run's start and end with its models, levels and tokens, and later what became of its draft. They also say whose
   turn it is.
 - `compare`: says which option tries a merged change next, and what the tries show.
-- `notes`: keeps an agent's notes in a WebDAV store, one run at a time, and puts them aside when a run is cut off. A run can
-  also save a copy while it works, so the next run has the notes of one that was killed. It comes from the Platform repository, and
-  nothing here uses it yet.
+- `notes`: keeps an agent's notes in a WebDAV store and puts them aside when a run is cut off. A run can save a copy while it
+  works. A run can also take a private snapshot, release the lease while it works and reconcile its edits with intervening saves
+  when it finishes. It comes from the Platform repository, and nothing here uses it yet.
 - `pace`: reads what a subscription's provider says about its limits, and decides whether a run may work now or leaves the rest of the
   week to later runs. It comes from the Platform repository too, and nothing here uses it yet.
 - `runlog`: saves what a run did: its transcripts without secrets and private notes, a report, and a short row for comparisons. It
