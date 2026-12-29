@@ -128,6 +128,8 @@ func main() {
 func command(ctx context.Context, args []string, out io.Writer, plans map[string]checks.Plan) error {
 	if len(args) > 0 {
 		switch args[0] {
+		case "judge-sample":
+			return judgeSample(args[1:], out)
 		case "market-changes":
 			return reportMarketChanges(args[1:], out)
 		case "market-candidates":
@@ -485,6 +487,27 @@ func (c *config) previewJudge(ctx context.Context, out io.Writer, now time.Time)
 		}
 	}
 	return err
+}
+
+func judgeSample(args []string, out io.Writer) error {
+	flags := flag.NewFlagSet("judge-sample", flag.ContinueOnError)
+	path := flags.String("records", "", "the private records file to read")
+	batch := flags.Int("batch", 0, "the one-based batch of 30 first verdicts to sample")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if *path == "" || *batch < 1 || flags.NArg() != 0 {
+		return errors.New("judge-sample requires -records and a positive -batch")
+	}
+	book, err := records.Read(*path)
+	if err != nil {
+		return err
+	}
+	pulls, err := book.SecondLook(*batch)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(out).Encode(pulls)
 }
 
 func (c *config) hub() *draft.GitHub {

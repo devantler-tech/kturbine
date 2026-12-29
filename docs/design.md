@@ -256,6 +256,9 @@ verdict gets better, the switch waits until the reason is known.
   that were read again.
 - `-judge-preview` shows both rule versions for the due drafts without recording a verdict. The independent second look
   supplies the expected results before the candidate can take over.
+- `judge-sample` prepares the second look from complete groups of 30 first draft verdicts, in the order the ledger
+  recorded them. A later verdict on the same draft leaves its original group intact. The sample contains only
+  mixed pull request references. Another provider still has to read them independently before the review counts.
 - Then the last results are judged again with the new version. A switch it wouldn't have made is tested again.
 - The measure never changes during a comparison, and never together with an option.
 - A minimum, such as 24 of 30, can go up with a reviewed change. It goes down only when the maintainer says so.
