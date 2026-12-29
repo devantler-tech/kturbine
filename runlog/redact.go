@@ -1,5 +1,5 @@
-// Package runlog writes what a run did: which models and tokens it used, how much memory, and its
-// transcript without secrets.
+// Package runlog saves what a run did: its transcripts without secrets, a report, and a short row
+// with its models, tokens and time.
 package runlog
 
 import (
