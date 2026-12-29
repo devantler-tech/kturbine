@@ -277,12 +277,13 @@ lane's last session is over, also after a crash. Until then its meter is closed 
 kagent knows a message it has seen and starts nothing twice, as long as the engine keeps the same identity and the same agent.
 
 The shared claim lapses after two hours, so the engine renews it every 20 minutes, also after a crash, until it is given back. If the claim
-is lost, or 100 minutes pass without a renewal, the work ends and counts as held. Every renewal gives `agent-claim` a new commit,
+is lost, the clock moves behind the last renewal or 100 minutes pass without a renewal, the work ends and counts as held. Every renewal gives `agent-claim` a new commit,
 so the engine keeps one proof of its own and looks up the current commit when it gives the claim back. A claim that is gone counts as given back.
 
 A task always has a claim or a pull request. After taking the claim, the engine checks that no pull request exists. When the checks
-pass, it renews the claim, opens the draft, and only then gives the claim back. If one of these fails, the work is held. One gap stays: if
-the engine dies between a renewal and its note, it no longer knows its own claim. The task then waits until the claim lapses.
+pass, it renews the claim, opens the draft, and only then gives the claim back. If one of these fails, the work is held.
+Startup recovers a complete claim note even if the engine stopped just before renaming it. If the helper changed the claim
+but no proof reached disk, the task may have to wait for the lease to expire. Never remove an unknown claim.
 
 **After a crash.** Finished work stays on disk until its record names the draft, with a note of the branch it was to be published on. Every
 run has its own branch name with a random part, noted before the branch is made, so whatever has that name comes from this run. At the next
@@ -290,7 +291,7 @@ start the engine looks on GitHub for it: a draft that was opened gets its record
 An empty branch or one with only that work is removed, and the run without an end is recorded as lost, with its cost.
 The order is: end old sessions, remove old check containers, settle the work, give old claims back, start. If one of these
 fails, the program tries again every minute and keeps renewing the claims, until it works or it is stopped.
-A test kills the running engine during a session and during a check, and shows this order.
+Only a saved session note permits a send. Startup removes unfinished note writes, even for lanes removed from the settings.
 
 **The stop switch** stops new sessions, ends running ones and stops drafts. It does not stop the clean-up. If the engine died before it knew
 whether kagent got a message, the clean-up sends it again to learn the session, and cancels it.

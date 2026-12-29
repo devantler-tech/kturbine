@@ -158,13 +158,15 @@ func (b *bench) kill(t *testing.T, seen <-chan struct{}) {
 		t.Fatalf("%v\n%s", err, said.String())
 	case <-time.After(time.Minute):
 		_ = engine.Process.Kill()
-		<-ended
-		t.Fatalf("it did not get that far\n%s", said.String())
+		err := <-ended
+		t.Fatalf("it did not get that far: %v\n%s", err, said.String())
 	}
 	if err := engine.Process.Kill(); err != nil { // SIGKILL: nothing in it can answer
 		t.Fatal(err)
 	}
-	<-ended
+	if err := <-ended; err == nil || engine.ProcessState.ExitCode() != -1 {
+		t.Fatalf("the engine did not die from the signal: %v\n%s", err, said.String())
+	}
 }
 
 // A killed engine cannot tidy up, so the next start has to: first the session or the

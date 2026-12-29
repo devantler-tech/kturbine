@@ -169,12 +169,22 @@ func (c *Claims) load() error {
 		return err
 	}
 	for _, entry := range entries {
-		proof, ok := strings.CutSuffix(entry.Name(), ".json")
-		if !ok {
-			continue // a draft that was never finished
+		// ReadDir sorts the staged note after the previous proof. A full
+		// renewal can be the only way to retire the current claim.
+		name, staged := strings.CutSuffix(entry.Name(), ".new")
+		proof, ok := strings.CutSuffix(name, ".json")
+		if !ok || staged && !commit.MatchString(proof) {
+			continue
 		}
 		h := c.newHeld()
-		raw, err := os.ReadFile(filepath.Join(c.dir, entry.Name()))
+		path := filepath.Join(c.dir, entry.Name())
+		raw, err := os.ReadFile(path)
+		if err == nil && staged && !json.Valid(raw) {
+			if err := os.Remove(path); err != nil {
+				return err
+			}
+			continue
+		}
 		if err == nil {
 			err = json.Unmarshal(raw, h)
 		}
@@ -184,6 +194,11 @@ func (c *Claims) load() error {
 		}
 		if err != nil {
 			return fmt.Errorf("the note of claim %s cannot be read: %w", proof, err)
+		}
+		if staged {
+			if err := errors.Join(os.Rename(path, c.path(proof)), c.lock.Sync()); err != nil {
+				return fmt.Errorf("restore the interrupted claim note: %w", err)
+			}
 		}
 		c.held[proof] = h
 	}
@@ -209,7 +224,7 @@ func (c *Claims) Claim(ctx context.Context, task cascade.Task) (context.Context,
 	h.Repo, h.Issue = id[1], id[2]
 	sha, code, err := c.run(h.Repo, "acquire", h.Issue)
 	if !commit.MatchString(sha) || code == 1 {
-		return nil, "", errors.Join(errors.New("the task was not claimed"), err)
+		return nil, "", errors.Join(errors.New("the task was not claimed. Check who holds it or wait for the lease to expire before retrying"), err)
 	}
 	h.Commits = []string{sha}
 	c.mu.Lock()
@@ -318,8 +333,9 @@ func (c *Claims) keep(ctx context.Context, proof string, h *held, now bool) cont
 	// or after the computer slept. Renewing goes on, for a session may still run.
 	go func() {
 		for h.pause(c.every / 40) {
-			if c.wall()-h.safe.Load() >= int64(c.lease-c.every) {
-				lose(fmt.Errorf("%w: it could not be renewed in time", ErrLost))
+			last := h.safe.Load()
+			if age := c.wall() - last; age < 0 || age >= int64(c.lease-c.every) {
+				lose(fmt.Errorf("%w: check the clock and the claim before retrying", ErrLost))
 				return
 			}
 		}
