@@ -182,13 +182,17 @@ func command(ctx context.Context, args []string, out io.Writer, plans map[string
 		return fmt.Errorf("check the settings in %q: %w", *path, err)
 	}
 	if *create {
-		return c.create()
+		return c.create(ctx)
 	}
 	if *addLane != "" {
 		if _, exists := c.Lanes[*addLane]; !exists {
-			return fmt.Errorf("there is no lane %q in the settings", *addLane)
+			return fmt.Errorf("there is no lane %q in the settings. Add the lane to the settings first", *addLane)
 		}
-		return budget.Create(c.path("runs-" + *addLane))
+		err := budget.Create(c.path("runs-" + *addLane))
+		if errors.Is(err, os.ErrExist) {
+			return fmt.Errorf("lane %q already has a ledger. Check the settings and run without -add-lane", *addLane)
+		}
+		return err
 	}
 	if *judgePreview {
 		return c.previewJudge(ctx, out, time.Now())
@@ -202,7 +206,11 @@ func command(ctx context.Context, args []string, out io.Writer, plans map[string
 			return c.compare(out, tasks)
 		}
 		if *report {
-			return c.report(out)
+			err := c.report(out)
+			if errors.Is(err, os.ErrNotExist) {
+				return fmt.Errorf("no run records yet. Check the state directory and previous runs: %w", err)
+			}
+			return err
 		}
 		return c.judge(ctx, out, time.Now)
 	}
@@ -428,27 +436,6 @@ func (c *config) paid() map[string]meter.Lane {
 }
 
 func (c *config) path(name string) string { return filepath.Join(c.State, name) }
-
-// create is a step of its own, so lost state is noticed and never counted as "nothing used yet".
-func (c *config) create() error {
-	if err := os.Mkdir(c.State, 0o700); err != nil {
-		return err
-	}
-	for _, name := range []string{"claims", "notes", "work"} {
-		if err := os.Mkdir(c.path(name), 0o700); err != nil {
-			return err
-		}
-	}
-	if err := budget.Create(c.path("money")); err != nil {
-		return err
-	}
-	for name := range c.Lanes {
-		if err := budget.Create(c.path("runs-" + name)); err != nil {
-			return err
-		}
-	}
-	return nil
-}
 
 func (c *config) token(context.Context) (string, error) {
 	raw, err := os.ReadFile(c.GitHub.TokenFile)
