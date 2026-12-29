@@ -51,13 +51,14 @@ spec:
         - { name: home, mountPath: /etc/resolv.conf, subPath: resolv.conf, readOnly: true } # only in a check
     - name: system
       image: *image
-      # getent answers 2 for a name that it does not find, and timeout 124 for one that still waits.
+      # getent ends with 2 for a name that it does not find. A lookup that still waits is stopped from
+      # outside, with 124 or 143.
       command:
-        - sh
-        - -c
-        - |
-          timeout 2 getent hosts example.com
-          case $? in 2) echo "failed at once" ;; 124) echo "still waiting"; exit 1 ;; *) echo "unexpected"; exit 1 ;; esac
+        [
+          sh,
+          -c,
+          "timeout 2 getent hosts example.com; case $? in 2) echo 'failed at once' ;; 124 | 143) echo 'still waiting'; exit 1 ;; *) echo unexpected; exit 1 ;; esac",
+        ]
       securityContext: *locked
       resources: *small
       volumeMounts: *mounts
