@@ -53,6 +53,7 @@
     "logprobs",
     "megalinter",
     "mkcol",
+    "mktemp",
     "modcacherw",
     "multistatus",
     "namelookup",

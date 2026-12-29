@@ -1,0 +1,23 @@
+{
+  "example": {
+    "id": "example",
+    "models": {
+      "coder": {
+        "id": "coder",
+        "tool_call": true,
+        "reasoning": true,
+        "release_date": "2026-01",
+        "limit": {"context": 8192},
+        "cost": {"input": 1, "output": 1}
+      },
+      "next": {
+        "id": "next",
+        "tool_call": true,
+        "reasoning": true,
+        "release_date": "2026-02",
+        "limit": {"context": 8192},
+        "cost": {"input": 1, "output": 1}
+      }
+    }
+  }
+}

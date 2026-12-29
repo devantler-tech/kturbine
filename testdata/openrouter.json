@@ -1,0 +1,9 @@
+{
+  "data": [
+    {
+      "id": "example/coder",
+      "supported_parameters": ["tools", "reasoning"],
+      "pricing": {"prompt": "-1", "completion": "-1"}
+    }
+  ]
+}
