@@ -205,7 +205,13 @@ func TestARunWithoutRulesIsNeverSentBack(t *testing.T) {
 }
 
 func TestTheSocketOfAKilledRunIsRemovedAndNoOther(t *testing.T) {
-	t.Setenv("TMPDIR", t.TempDir())
+	// Not t.TempDir: with the test's name in it, the path can be too long for a socket.
+	folder, err := os.MkdirTemp("/tmp", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.RemoveAll(folder) }()
+	t.Setenv("TMPDIR", folder)
 	going, end, err := Open(t.Context(), rules(1, sevenReady))
 	if err != nil {
 		t.Fatal(err)
