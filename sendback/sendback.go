@@ -27,6 +27,8 @@ const (
 	maxQuestion = 4 << 20
 	// mostTimes is the largest setting that is not taken for a mistake.
 	mostTimes = 10
+	// folderPrefix begins the name of the folder that holds a run's socket.
+	folderPrefix = "sendback."
 )
 
 // readyTime bounds the question what can start. A hook's own time limit has to be longer.
@@ -83,7 +85,8 @@ func Open(ctx context.Context, rules Rules) (*Run, func() string, error) {
 	if rules.Ready == nil || rules.Tell == nil {
 		return nil, nil, errors.New("the rules don't say what is ready or what to tell the agent")
 	}
-	folder, err := os.MkdirTemp("", "sendback.")
+	clearKilled()
+	folder, err := os.MkdirTemp("", folderPrefix)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -113,6 +116,23 @@ func Open(ctx context.Context, rules Rules) (*Run, func() string, error) {
 		defer r.mu.Unlock()
 		return fmt.Sprintf("Sent back to work: %d of at most %d times; the run ended because %s", r.times, r.rules.Times, r.why)
 	}, nil
+}
+
+// clearKilled removes the sockets of runs that were killed. Nobody listens on them any more,
+// while the socket of a run that is still going accepts the connection.
+func clearKilled() {
+	sockets, err := filepath.Glob(filepath.Join(os.TempDir(), folderPrefix+"*", "s"))
+	if err != nil {
+		return
+	}
+	for _, socket := range sockets {
+		connection, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: socket, Net: "unix"})
+		if err == nil {
+			_ = connection.Close()
+		} else if errors.Is(err, syscall.ECONNREFUSED) {
+			_ = os.RemoveAll(filepath.Dir(socket))
+		}
+	}
 }
 
 func (r *Run) serve(ctx context.Context, connection net.Conn) {

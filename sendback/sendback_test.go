@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -200,5 +201,38 @@ func TestARunWithoutRulesIsNeverSentBack(t *testing.T) {
 	var answer strings.Builder
 	if err := Ask(none.Socket(), strings.NewReader("{}"), &answer); err != nil || answer.Len() != 0 {
 		t.Fatalf("the hook of such a run said %q, %v", answer.String(), err)
+	}
+}
+
+func TestTheSocketOfAKilledRunIsRemovedAndNoOther(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+	going, end, err := Open(t.Context(), rules(1, sevenReady))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer end()
+	killed := filepath.Join(os.TempDir(), folderPrefix+"killed", "s")
+	if err := os.Mkdir(filepath.Dir(killed), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: killed, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener.SetUnlinkOnClose(false)
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_, endNext, err := Open(t.Context(), rules(1, sevenReady))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer endNext()
+	if _, err := os.Stat(filepath.Dir(killed)); !errors.Is(err, os.ErrNotExist) {
+		t.Error("the killed run's socket stays behind")
+	}
+	var answer strings.Builder
+	if err := Ask(going.Socket(), strings.NewReader(`{"session_id":"s"}`), &answer); err != nil || answer.Len() == 0 {
+		t.Errorf("a run that is still going lost its socket: %q, %v", answer.String(), err)
 	}
 }
