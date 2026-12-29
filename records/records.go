@@ -277,7 +277,8 @@ func (b *Book) Behind(lane string, now time.Time) bool {
 		for _, a := range slices.Backward(l.Run.Attempts) {
 			if a.Step.Lane == lane && a.Tokens != nil && a.Tokens.Week != nil {
 				w := a.Tokens.Week
-				return now.Sub(w.Seen) <= fresh && w.Resets.After(now) && w.Behind()
+				age := now.Sub(w.Seen)
+				return age >= 0 && age <= fresh && w.Resets.After(now) && w.Behind()
 			}
 		}
 	}

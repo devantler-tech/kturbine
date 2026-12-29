@@ -241,6 +241,7 @@ func TestAPlanIsBehindOnlyByAFreshFigure(t *testing.T) {
 		"ahead":             {time.Hour, []*cascade.Week{{Used: 50, Resets: half}}, false},
 		"the latest counts": {time.Hour, []*cascade.Week{{Used: 10, Resets: half}, {Used: 60, Resets: half}, nil}, false},
 		"too old":           {4 * time.Hour, []*cascade.Week{{Used: 10, Resets: half}}, false},
+		"clock moved back":  {-time.Minute, []*cascade.Week{{Used: 10, Resets: half}}, false},
 		"a new week began":  {time.Hour, []*cascade.Week{{Used: 10, Resets: now.Add(-time.Minute)}}, false},
 		"no such week":      {time.Hour, []*cascade.Week{{Used: 10, Resets: now.Add(200 * time.Hour)}}, false},
 		"nobody said it":    {time.Hour, []*cascade.Week{nil}, false},
