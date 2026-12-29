@@ -5,6 +5,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 )
@@ -109,5 +110,44 @@ func TestAnUnreadableListingIsAnError(t *testing.T) {
 				t.Fatalf("got %v", sizes)
 			}
 		})
+	}
+}
+
+func TestRcloneKeepsTheFilesBesideTheNotes(t *testing.T) {
+	binary := os.Getenv("RCLONE_TEST_BINARY")
+	if binary == "" {
+		t.Skip("the pinned rclone fixture is available only in the integration run")
+	}
+	store, err := New(rcloneGateway(t, binary, t.TempDir(), nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	for _, folder := range []string{"/runs/", "/runs/2020-01-02/", "/runs/2020-01-02/", "/runs/rows/"} {
+		if err := store.MakeFolder(ctx, folder); err != nil {
+			t.Fatalf("make %s: %v", folder, err)
+		}
+	}
+	for name, content := range map[string]string{"/runs/2020-01-02/report.md": "old", "/runs/rows/a.json": "row"} {
+		for _, version := range []string{"first", content} {
+			if err := store.Write(ctx, name, strings.NewReader(version), "text/plain"); err != nil {
+				t.Fatalf("write %s: %v", name, err)
+			}
+		}
+	}
+	kept := map[string]int64{"/runs/rows/": 0, "/runs/rows/a.json": 3}
+	all := maps.Clone(kept)
+	all["/runs/2020-01-02/"], all["/runs/2020-01-02/report.md"] = 0, 3
+	if sizes, err := store.Sizes(ctx, "/runs/"); err != nil || !maps.Equal(sizes, all) {
+		t.Fatalf("got %v and %v, want %v", sizes, err, all)
+	}
+	if err := store.RemoveFolder(ctx, "/runs/2020-01-02/"); err != nil {
+		t.Fatal(err)
+	}
+	if sizes, err := store.Sizes(ctx, "/runs/"); err != nil || !maps.Equal(sizes, kept) {
+		t.Fatalf("got %v and %v after the removal, want %v", sizes, err, kept)
+	}
+	if _, err := store.Sizes(ctx, "/gone/"); err == nil {
+		t.Fatal("a folder that is not there was listed")
 	}
 }
