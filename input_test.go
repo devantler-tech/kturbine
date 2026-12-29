@@ -10,7 +10,7 @@ func TestBadSettingsIdentifyTheFileAndNextStep(t *testing.T) {
 	b := newBench(t)
 	for _, tc := range []struct{ file, body, problem string }{
 		{"empty.json", "", "empty"}, {"wrong.yml", "state: here", "JSON"},
-		{"broken.json", "{", "JSON"}, {"unknown.json", `{"stte":"value"}`, "unknown field"},
+		{"broken.json", "{", "JSON"}, {"unknown.json", `{"states":"value"}`, "unknown field"},
 		{"wrong.json", "[]", "object"}, {"null.json", "null", "object"},
 		{"many.json", "{} {}", "more than one"}, {"incomplete.json", "{}", "state"},
 	} {
