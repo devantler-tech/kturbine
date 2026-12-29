@@ -75,6 +75,57 @@ func TestAuditedRepairs(t *testing.T) {
 	}
 }
 
+func TestAuditedKeptChanges(t *testing.T) {
+	raw, err := os.ReadFile("testdata/kept-audit.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Repository string
+		Pull       int
+		Issue      int
+		MergedAt   time.Time `json:"merged_at"`
+	}
+	if err := json.Unmarshal(raw, &cases); err != nil {
+		t.Fatal(err)
+	}
+	if len(cases) < 2 {
+		t.Fatal("the two verified kept changes must be present")
+	}
+	seen := make(map[string]bool)
+	for _, audited := range cases {
+		pull := fmt.Sprintf("%s#%d", audited.Repository, audited.Pull)
+		if audited.Repository == "" || audited.Pull <= 0 || audited.Issue <= 0 ||
+			audited.Pull == audited.Issue || audited.MergedAt.IsZero() || seen[pull] {
+			t.Fatalf("invalid kept case %+v", audited)
+		}
+		seen[pull] = true
+		t.Run(pull, func(t *testing.T) {
+			stamp := audited.MergedAt.Format(time.RFC3339)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				// The issue references the original merged fix.
+				_, _ = fmt.Fprintf(w, `{"data":{"repository":{"nameWithOwner":%q,
+				  "pullRequest":{"state":"MERGED","mergedAt":%q,"timelineItems":{"nodes":[]}},
+				  "issue":{"timelineItems":{"nodes":[{"source":{"title":"fix: original change",
+				    "mergedAt":%q,"repository":{"nameWithOwner":%q}}}]}}
+				}}}`, audited.Repository, stamp, stamp, audited.Repository)
+			}))
+			defer server.Close()
+			g := &GitHub{URL: server.URL, HTTP: server.Client(), Token: func(context.Context) (string, error) { return "t", nil }}
+			d := records.Draft{Pull: pull, Task: fmt.Sprintf("%s#%d", audited.Repository, audited.Issue)}
+			got, err := g.Fate(t.Context(), d, audited.MergedAt.AddDate(0, 0, 7))
+			if err != nil || got != records.Kept {
+				t.Fatalf("at seven days got %q and error %v, want kept", got, err)
+			}
+			d.Kept = true
+			got, err = g.Fate(t.Context(), d, audited.MergedAt.AddDate(0, 0, 30))
+			if err != nil || got != records.Kept {
+				t.Fatalf("at thirty days got %q and error %v, want kept", got, err)
+			}
+		})
+	}
+}
+
 func TestWhatBecameOfADraft(t *testing.T) {
 	merged := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	day := func(n float64) time.Time { return merged.Add(time.Duration(n * 24 * float64(time.Hour))) }
