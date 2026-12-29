@@ -36,6 +36,8 @@ type hub struct {
 	files                  map[string]string
 	down                   bool // nothing works after a failure
 	foreign                bool
+	partial                string // omit the receipt of this mutation
+	page                   string // substitute this branch lookup
 }
 
 func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -66,7 +68,7 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	h.calls = append(h.calls, name)
 	if name == h.refuse || h.down && len(h.calls) > 3 {
-		_, _ = io.WriteString(w, `{"data":null,"errors":[{"message":"refused"}]}`)
+		_, _ = io.WriteString(w, `{"data":null,"errors":[{"message":"refused","type":"FORBIDDEN"}]}`)
 		return
 	}
 	switch name {
@@ -97,7 +99,7 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if in["draft"] != true || in["headRefName"] != h.branch || in["baseRefName"] != "main" {
 			h.t.Errorf("not a draft from the branch: %v", in)
 		}
-		h.pull = map[string]any{"number": 34, "state": "OPEN", "isDraft": !h.notDraft, "headRefOid": h.head, "title": in["title"], "body": in["body"]}
+		h.pull = map[string]any{"number": 34, "state": "OPEN", "isCrossRepository": false, "isDraft": !h.notDraft, "headRefOid": h.head, "title": in["title"], "body": in["body"]}
 		answer = `{"createPullRequest":{"pullRequest":` + pull() + `}}`
 	case "pullRequests(headRefName":
 		if !ourBranch.MatchString(q.Variables.Ref) || h.branch != "" && q.Variables.Ref != "refs/heads/"+h.branch {
@@ -110,12 +112,26 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if h.pull != nil {
 			pulls = pull()
 		}
-		answer = `{"repository":{"ref":` + ref + `,"pullRequests":{"nodes":[` + pulls + `]}}}`
+		answer = `{"repository":{"ref":` + ref + `,"pullRequests":{"pageInfo":{"hasPreviousPage":false},"nodes":[` + pulls + `]}}}`
+		if h.page != "" {
+			answer = h.page
+		}
 	case "deleteRef":
 		h.branch = ""
 		answer = `{"deleteRef":{}}`
 	}
+	if name == h.partial {
+		if name == "createCommitOnBranch" {
+			answer = strings.Replace(answer, `"oid":"c1",`, "", 1)
+		} else {
+			answer = "{}"
+		}
+	}
 	if name == h.lose {
+		if h.page != "" && name == "createPullRequest" {
+			_, _ = io.WriteString(w, `{"data":null,"errors":[{"message":"internal error"}]}`)
+			return
+		}
 		w.WriteHeader(http.StatusBadGateway)
 		return
 	}
@@ -126,7 +142,7 @@ var ourBranch = regexp.MustCompile(`^refs/heads/kagent/fix-[a-z]{8}-12$`)
 
 func looks(change ...string) string {
 	return strings.NewReplacer(change...).Replace(`{"repository":{"id":"ID","nameWithOwner":"o/r","isPrivate":false,"isArchived":false,"defaultBranchRef":{"name":"main"},
-"issue":{"state":"OPEN","timelineItems":{"pageInfo":{"hasPreviousPage":false},"nodes":[{},{"source":{"number":3,"state":"MERGED","repository":{"nameWithOwner":"o/r"}}},{"source":{"number":4,"state":"OPEN","repository":{"nameWithOwner":"o/other"}}}]}},
+"issue":{"state":"OPEN","timelineItems":{"pageInfo":{"hasPreviousPage":false},"nodes":[{"source":{}},{"source":{"number":3,"state":"MERGED","repository":{"nameWithOwner":"o/r"}}},{"source":{"number":4,"state":"OPEN","repository":{"nameWithOwner":"o/other"}}}]}},
 "refs":{"pageInfo":{"hasNextPage":false},"nodes":[{"name":"agent-claim/12"},{"name":"kagent/fix-1123"}]}}}`)
 }
 
@@ -176,6 +192,8 @@ func TestPublish(t *testing.T) {
 		"its answer was lost":                 {hub: hub{lose: "createPullRequest"}, ok: true},
 		"branch answer lost":                  {hub: hub{lose: "createRef"}},
 		"commit answer lost":                  {hub: hub{lose: "createCommitOnBranch"}},
+		"branch unconfirmed":                  {hub: hub{partial: "createRef"}},
+		"commit unconfirmed":                  {hub: hub{partial: "createCommitOnBranch"}},
 		"no branch":                           {hub: hub{refuse: "createRef"}},
 		"no commit":                           {hub: hub{refuse: "createCommitOnBranch"}},
 		"no draft":                            {hub: hub{refuse: "createPullRequest"}},
@@ -198,6 +216,9 @@ func TestPublish(t *testing.T) {
 				h.look = looks()
 			}
 			got, err := h.client(t).Publish(context.Background(), cascade.Task{ID: issue}, dir)
+			if h.partial != "" && (h.pull != nil || h.partial == "createRef" && h.files != nil) {
+				t.Fatalf("advanced after a missing %s receipt: %v", h.partial, h.calls)
+			}
 			if (err == nil) != tc.ok || tc.ok != (got == "o/r#34") {
 				t.Fatalf("got %q %v after %v", got, err, h.calls)
 			}
@@ -209,6 +230,13 @@ func TestPublish(t *testing.T) {
 			}
 			if tc.ok && (h.files["a"] != "deleted" || h.files["b"] != "two\n" || len(h.files) != 2 || h.pull["body"] != Body(w)) {
 				t.Fatalf("published %v %v", h.files, h.pull)
+			}
+			if tc.ok {
+				// A restart can beat the next read replica, even after a confirmed write.
+				h.calls, h.pull = nil, nil
+				if found, err := h.client(t).Settle(t.Context(), cascade.Task{ID: issue}, dir); err != nil || found != got || h.branch == "" {
+					t.Fatalf("lost confirmed draft on restart: %q, %v, %v", found, err, h.calls)
+				}
 			}
 		})
 	}
@@ -260,17 +288,20 @@ func TestUntouched(t *testing.T) {
 		look string
 		want string
 	}{
-		"free":              {looks(), ""},
-		"open pull request": {looks("MERGED", "OPEN"), "pull request 3"},
-		"linked by hand":    {looks(`{},`, `{"subject":{"number":9,"state":"OPEN","repository":{"nameWithOwner":"o/r"}}},`), "pull request 9"},
-		"a lane's branch":   {looks("kagent/fix-1123", "claude/area-12"), "claude/area-12"},
-		"closed":            {looks(`"state":"OPEN","timeline`, `"state":"CLOSED","timeline`), "CLOSED"},
-		"private":           {looks(`"isPrivate":false`, `"isPrivate":true`), "public"},
-		"archived":          {looks(`"isArchived":false`, `"isArchived":true`), "public"},
-		"renamed":           {looks(`"nameWithOwner":"o/r","isP`, `"nameWithOwner":"o/new","isP`), "o/new"},
-		"too much history":  {looks(`"hasPreviousPage":false`, `"hasPreviousPage":true`), "too much"},
-		"too many branches": {looks(`"hasNextPage":false`, `"hasNextPage":true`), "too much"},
-		"no issue":          {`{"repository":{"nameWithOwner":"o/r","issue":null}}`, "does not know"},
+		"free":               {looks(), ""},
+		"open pull request":  {looks("MERGED", "OPEN"), "pull request 3"},
+		"linked by hand":     {looks(`{"source":{}},`, `{"subject":{"number":9,"state":"OPEN","repository":{"nameWithOwner":"o/r"}}},`), "pull request 9"},
+		"a lane's branch":    {looks("kagent/fix-1123", "claude/area-12"), "claude/area-12"},
+		"closed":             {looks(`"state":"OPEN","timeline`, `"state":"CLOSED","timeline`), "CLOSED"},
+		"private":            {looks(`"isPrivate":false`, `"isPrivate":true`), "public"},
+		"archived":           {looks(`"isArchived":false`, `"isArchived":true`), "public"},
+		"renamed":            {looks(`"nameWithOwner":"o/r","isP`, `"nameWithOwner":"o/new","isP`), "o/new"},
+		"too much history":   {looks(`"hasPreviousPage":false`, `"hasPreviousPage":true`), "too much"},
+		"too many branches":  {looks(`"hasNextPage":false`, `"hasNextPage":true`), "too much"},
+		"no history":         {looks(`"timelineItems":`, `"missing":`), "incomplete"},
+		"unknown pagination": {looks(`"hasNextPage":false`, `"hasNextPage":null`), "incomplete"},
+		"missing reference":  {looks(`"o/other"`, `""`), "incomplete"},
+		"no issue":           {`{"repository":{"nameWithOwner":"o/r","issue":null}}`, "does not know"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := (&hub{t: t, look: tc.look}).client(t).Untouched(context.Background(), cascade.Task{ID: issue})
@@ -309,34 +340,48 @@ func TestBranchNames(t *testing.T) {
 func TestSettleAfterACrash(t *testing.T) {
 	const ours = "kagent/fix-abcdefgh-12"
 	dir, w := finished(t)
-	note := mark{Branch: ours, Commit: "c3"}
-	if err := note.save(dir); err != nil {
-		t.Fatal(err)
-	}
+
 	pr := func(state string, fork bool) map[string]any {
 		return map[string]any{"number": 34, "state": state, "headRefOid": "c5", "title": "edited since", "isCrossRepository": fork}
 	}
 	for name, tc := range map[string]struct {
 		hub  hub
+		lost bool // the commit receipt was lost
 		want string
 		left bool
 		err  bool
 	}{
+		"missing delete receipt":       {hub: hub{branch: ours, head: w.Base, partial: "deleteRef"}, err: true},
+		"missing branch page":          {hub: hub{page: `{"repository":null}`}, err: true},
+		"unknown ref":                  {hub: hub{page: `{"repository":{"pullRequests":{"pageInfo":{"hasPreviousPage":false},"nodes":[]}}}`}, err: true},
+		"unknown pull list":            {hub: hub{branch: ours, head: w.Base, page: `{"repository":{"ref":{"id":"R","target":{"oid":"c3"}},"pullRequests":null}}`}, left: true, err: true},
+		"missing page":                 {hub: hub{page: `{"repository":{"ref":null,"pullRequests":{"pageInfo":{"hasPreviousPage":true},"nodes":[]}}}`}, err: true},
+		"unknown fork":                 {hub: hub{pull: map[string]any{"number": 34, "state": "OPEN", "headRefOid": "c3"}}, err: true},
+		"draft before commit":          {hub: hub{branch: ours, head: "c2", headTree: w.Tree, pull: pr("OPEN", false)}, lost: true, left: true},
+		"same tree different commit":   {hub: hub{branch: ours, head: "c2", headTree: w.Tree}, left: true},
 		"nothing yet":                  {},
 		"an empty branch":              {hub: hub{branch: ours, head: w.Base, headTree: "old"}},
 		"a commit that came out wrong": {hub: hub{branch: ours, head: "c3", headTree: "other"}},
-		"a commit":                     {hub: hub{branch: ours, head: "c1", headTree: w.Tree}},
+		"no commit receipt":            {hub: hub{branch: ours, head: "c1", headTree: w.Tree}, lost: true},
+		"a commit":                     {hub: hub{branch: ours, head: "c3", headTree: w.Tree}},
 		"the draft":                    {hub: hub{branch: ours, head: "c1", headTree: w.Tree, pull: pr("OPEN", false)}, want: "o/r#34", left: true},
 		"changed since":                {hub: hub{branch: ours, head: "c9", headTree: "more", pull: pr("OPEN", false)}, want: "o/r#34", left: true},
 		"merged":                       {hub: hub{pull: pr("MERGED", false)}, want: "o/r#34"},
 		"closed":                       {hub: hub{branch: ours, head: "c1", headTree: w.Tree, pull: pr("CLOSED", false)}, want: "o/r#34", left: true},
-		"a stranger's copy":            {hub: hub{branch: ours, head: "c1", headTree: w.Tree, pull: pr("OPEN", true)}},
+		"a stranger's copy":            {hub: hub{branch: ours, head: "c3", headTree: w.Tree, pull: pr("OPEN", true)}},
 		"somebody pushed":              {hub: hub{branch: ours, head: "c9", headTree: "theirs"}, left: true},
 		"GitHub is no help":            {hub: hub{branch: ours, head: "c1", headTree: w.Tree, refuse: "pullRequests(headRefName"}, left: true, err: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := &tc.hub
 			h.t = t
+			note := mark{Branch: ours, Commit: "c3"}
+			if tc.lost {
+				note.Commit = ""
+			}
+			if err := note.save(dir); err != nil {
+				t.Fatal(err)
+			}
 			got, err := h.client(t).Settle(context.Background(), cascade.Task{ID: issue}, dir)
 			if got != tc.want || (err != nil) != tc.err || (h.branch != "") != tc.left {
 				t.Fatalf("got %q %v, branch %q", got, err, h.branch)
@@ -371,5 +416,74 @@ func TestOnlyTheVeryDraftCounts(t *testing.T) {
 		if p.is(w, "c", "b") == nil {
 			t.Errorf("another %s passed", name)
 		}
+	}
+}
+
+// A failed write of the local note and a lost reply from GitHub can both
+// separate a completed operation from the engine's knowledge of it.
+func TestDraftWriteRecovery(t *testing.T) {
+	task := cascade.Task{ID: issue}
+	for _, tc := range []struct {
+		at   string
+		note bool
+		want string
+	}{
+		{"timelineItems", true, ""},
+		{"createCommitOnBranch", true, ""},
+		{"createPullRequest", true, "o/r#34"},
+		{"createRef", false, ""},
+		{"createPullRequest", false, "o/r#34"},
+		{"deleteRef", false, ""},
+	} {
+		t.Run(tc.at, func(t *testing.T) {
+			dir, w := finished(t)
+			h := &hub{t: t, tree: w.Tree, look: looks()}
+			if tc.at == "deleteRef" {
+				h.refuse = "createCommitOnBranch"
+			}
+			if !tc.note {
+				h.lose = tc.at
+			}
+			g := h.client(t)
+			staged := filepath.Join(dir, markFile+".new")
+			transport := g.HTTP.Transport
+			g.HTTP.Transport = roundTrip(func(req *http.Request) (*http.Response, error) {
+				resp, err := transport.RoundTrip(req)
+				if tc.note && h.calls[len(h.calls)-1] == tc.at {
+					if e := os.Mkdir(staged, 0o700); e != nil {
+						t.Fatal(e)
+					}
+				}
+				return resp, err
+			})
+			if tc.at == "createPullRequest" {
+				// A server error after creating the draft, followed by a stale read.
+				h.page = `{"repository":{"ref":{"id":"R","target":{"oid":"c1"}},"pullRequests":{"pageInfo":{"hasPreviousPage":false},"nodes":[]}}}`
+			}
+			if tc.at == "createRef" {
+				h.page = `{"repository":{"ref":null,"pullRequests":{"pageInfo":{"hasPreviousPage":false},"nodes":[]}}}`
+			}
+			got, err := g.Publish(t.Context(), task, dir)
+			if err == nil || got != "" || (!tc.note || tc.want != "") && !errors.Is(err, cascade.ErrUnsettled) {
+				t.Fatalf("got %q, err %v, calls %v", got, err, h.calls)
+			}
+			if tc.note {
+				if err := os.Remove(staged); err != nil {
+					t.Fatal(err)
+				}
+			}
+			h.calls, h.page = nil, ""
+			g = h.client(t)
+			for pass := range 2 {
+				got, err = g.Settle(t.Context(), task, dir)
+				if pass == 0 && err != nil && strings.Contains(err.Error(), "in progress") {
+					continue
+				}
+				if got != tc.want || err != nil || (h.branch != "") != (tc.want != "") || strings.Contains(strings.Join(h.calls, ","), "create") {
+					t.Fatalf("on restart %q, err %v, branch %q after %v", got, err, h.branch, h.calls)
+				}
+				break
+			}
+		})
 	}
 }

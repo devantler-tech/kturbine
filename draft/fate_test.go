@@ -57,7 +57,7 @@ func TestAuditedRepairs(t *testing.T) {
 			t.Run(pull+"/"+check.name, func(t *testing.T) {
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 					_, _ = fmt.Fprintf(w, `{"data":{"repository":{
-					  "nameWithOwner":%q,"issue":{},"pullRequest":{
+					  "nameWithOwner":%q,"issue":{"timelineItems":{"pageInfo":{"hasPreviousPage":false},"nodes":[]}},"pullRequest":{
 					    "state":"MERGED","mergedAt":%q,"timelineItems":{"pageInfo":{"hasPreviousPage":false},
 					    "nodes":[{"source":{"title":"fix: repair","mergedAt":%q,"repository":{"nameWithOwner":%q}}}]}
 					  }}}}`,
@@ -110,8 +110,8 @@ func TestAuditedKeptChanges(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				// The issue references the original merged fix.
 				_, _ = fmt.Fprintf(w, `{"data":{"repository":{"nameWithOwner":%q,
-				  "pullRequest":{"state":"MERGED","mergedAt":%q,"timelineItems":{"nodes":[]}},
-				  "issue":{"timelineItems":{"nodes":[{"source":{"title":"fix: original change",
+				  "pullRequest":{"state":"MERGED","mergedAt":%q,"timelineItems":{"pageInfo":{"hasPreviousPage":false},"nodes":[]}},
+				  "issue":{"timelineItems":{"pageInfo":{"hasPreviousPage":false},"nodes":[{"source":{"title":"fix: original change",
 				    "mergedAt":%q,"repository":{"nameWithOwner":%q}}}]}}
 				}}}`, audited.Repository, stamp, stamp, audited.Repository)
 			}))
@@ -165,8 +165,9 @@ func TestAuditedBugReports(t *testing.T) {
 			t.Run(fmt.Sprintf("%d/%s", audited.bug, tc.name), func(t *testing.T) {
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 					created := cmp.Or(tc.created, audited.created)
-					_, _ = fmt.Fprintf(w, `{"data":{"repository":{"nameWithOwner":%q,"issue":{},"pullRequest":{
-					"state":"MERGED","mergedAt":%q,"timelineItems":{"nodes":[{"referencedAt":%q,"source":{
+					_, _ = fmt.Fprintf(w, `{"data":{"repository":{"nameWithOwner":%q,
+					"issue":{"timelineItems":{"pageInfo":{"hasPreviousPage":false},"nodes":[]}},"pullRequest":{
+					"state":"MERGED","mergedAt":%q,"timelineItems":{"pageInfo":{"hasPreviousPage":false},"nodes":[{"referencedAt":%q,"source":{
 					"body":%q,"createdAt":%q,"lastEditedAt":%q,"issueType":{"name":%q},"repository":{"nameWithOwner":%q}}}]}}}}}`,
 						repo, audited.merged, cmp.Or(tc.referenced, created), tc.body, created, cmp.Or(tc.edited, created),
 						cmp.Or(tc.issueType, "Bug"), cmp.Or(tc.repository, repo))
@@ -211,7 +212,7 @@ func TestWhatBecameOfADraft(t *testing.T) {
 		"repaired after the look":    {state: "MERGED", pull: mention("fix: count", "o/r", 8), now: 9, want: records.Kept},
 		"repaired before the second": {state: "MERGED", pull: mention("fix: count", "o/r", 8), kept: true, now: 40, want: records.Repaired},
 		"repaired after both":        {state: "MERGED", pull: mention("fix: count", "o/r", 31), kept: true, now: 40, want: records.Kept},
-		"a feature that names it":    {state: "MERGED", pull: mention("feat: fix more", "o/r", 1) + `,{"source":{}},{}`, now: 7, want: records.Kept},
+		"a feature that names it":    {state: "MERGED", pull: mention("feat: fix more", "o/r", 1) + `,{"source":{}}`, now: 7, want: records.Kept},
 		"a word like fix":            {state: "MERGED", pull: mention("fixtures: more", "o/r", 1), now: 7, want: records.Kept},
 		"somebody else's fix":        {state: "MERGED", pull: mention("fix: count", "a/b", 1), now: 7, want: records.Kept},
 		"a fix that is not merged":   {state: "MERGED", pull: `{"source":{"title":"fix: x","mergedAt":null,"repository":{"nameWithOwner":"o/r"}}}`, now: 7, want: records.Kept},
@@ -261,7 +262,7 @@ func TestADraftWithTooMuchHistory(t *testing.T) {
 		`{"data":{"repository":null}}`:                                            "does not know",
 		`{"data":{"repository":{"pullRequest":{"state":"MERGED"},"issue":null}}}`: "does not know",
 		`{"data":{"repository":{"pullRequest":{"state":"MERGED"},"issue":{}}}}`:   "without a time",
-		`{"data":{"repository":{"pullRequest":{"state":"MERGED","mergedAt":"2026-01-01T00:00:00Z"},"issue":{"timelineItems":{"pageInfo":{"hasPreviousPage":true}}}}}}`: "too much history",
+		`{"data":{"repository":{"nameWithOwner":"o/r","pullRequest":{"state":"MERGED","mergedAt":"2026-01-01T00:00:00Z","timelineItems":{"pageInfo":{"hasPreviousPage":false},"nodes":[]}},"issue":{"timelineItems":{"pageInfo":{"hasPreviousPage":true},"nodes":[]}}}}}`: "too much history",
 	} {
 		answer = text
 		if got, err := g.Fate(context.Background(), records.Draft{Pull: "o/r#9", Task: "o/r#7"}, time.Now()); got != "" || err == nil || !strings.Contains(err.Error(), want) {

@@ -48,10 +48,10 @@ var repairs = regexp.MustCompile(`(?i)^(fix|revert)\b`)
 
 type timeline struct {
 	PageInfo struct {
-		HasPreviousPage bool `json:"hasPreviousPage"`
+		HasPreviousPage *bool `json:"hasPreviousPage"`
 	} `json:"pageInfo"`
-	Nodes []struct {
-		Source struct {
+	Nodes []*struct {
+		Source *struct {
 			Title     string    `json:"title"`
 			MergedAt  time.Time `json:"mergedAt"`
 			Body      string    `json:"body"`
@@ -137,16 +137,31 @@ func (g *GitHub) readFates(ctx context.Context, d records.Draft, now time.Time, 
 	if now.Before(end) {
 		return FateComparison{}, nil
 	}
+	// A missing history says nothing about repairs. Check both before recording either verdict.
 	within := func(t time.Time) bool { return t.After(p.MergedAt) && !t.After(end) }
-	for _, events := range []timeline{p.TimelineItems, r.Issue.TimelineItems} {
-		if events.PageInfo.HasPreviousPage {
-			return FateComparison{}, errors.New("it has too much history to see all of it")
+	if r.NameWithOwner == "" {
+		return FateComparison{}, errIncomplete
+	}
+	repaired := false
+	for _, events := range []timeline{r.Issue.TimelineItems, p.TimelineItems} {
+		if err := checkPage(events.PageInfo.HasPreviousPage, events.Nodes); err != nil {
+			return FateComparison{}, err
 		}
 		for _, e := range events.Nodes {
-			if within(e.CreatedAt) || within(e.Source.MergedAt) && e.Source.Repository.NameWithOwner == r.NameWithOwner && repairs.MatchString(e.Source.Title) {
-				return sameFates(records.Repaired), nil
+			ref := e.Source
+			if e.CreatedAt.IsZero() && ref == nil {
+				return FateComparison{}, errIncomplete
+			}
+			if ref != nil && !ref.MergedAt.IsZero() && (ref.Title == "" || ref.Repository.NameWithOwner == "") {
+				return FateComparison{}, errIncomplete
+			}
+			if within(e.CreatedAt) || ref != nil && within(ref.MergedAt) && ref.Repository.NameWithOwner == r.NameWithOwner && repairs.MatchString(ref.Title) {
+				repaired = true
 			}
 		}
+	}
+	if repaired {
+		return sameFates(records.Repaired), nil
 	}
 	if preview {
 		repo := regexp.QuoteMeta(r.NameWithOwner)
@@ -155,7 +170,7 @@ func (g *GitHub) readFates(ctx context.Context, d records.Draft, now time.Time, 
 		for _, event := range p.TimelineItems.Nodes {
 			source := event.Source
 			// GitHub returns the current body. A later edit cannot prove what it said at the cutoff.
-			if source.IssueType.Name == "Bug" && source.Repository.NameWithOwner == r.NameWithOwner &&
+			if source != nil && source.IssueType.Name == "Bug" && source.Repository.NameWithOwner == r.NameWithOwner &&
 				within(source.CreatedAt) && within(event.ReferencedAt) && !source.EditedAt.After(end) && reference.MatchString(source.Body) {
 				return FateComparison{Current: records.Kept, Preview: records.Repaired}, nil
 			}

@@ -101,7 +101,9 @@ func TestTheWholeChain(t *testing.T) {
 		in, answer := q.Variables.Input, `{}`
 		switch {
 		case strings.Contains(q.Query, "timelineItems"):
-			answer = `{"repository":{"id":"R","nameWithOwner":"o/r","defaultBranchRef":{"name":"main"},"issue":{"state":"OPEN"}}}`
+			answer = `{"repository":{"id":"R","nameWithOwner":"o/r","isPrivate":false,"isArchived":false,"defaultBranchRef":{"name":"main"},"issue":{"state":"OPEN","timelineItems":{"pageInfo":{"hasPreviousPage":false},"nodes":[]}},"refs":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}`
+		case strings.Contains(q.Query, "createRef"):
+			answer = `{"createRef":{"ref":{"id":"R"}}}`
 		case strings.Contains(q.Query, "createCommitOnBranch"):
 			index := []string{"GIT_INDEX_FILE=" + path("index")}
 			git("", index, "read-tree", head)
