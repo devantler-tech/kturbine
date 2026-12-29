@@ -84,6 +84,43 @@ func TestMarketCandidatesAreSortedIntoGroups(t *testing.T) {
 	}
 }
 
+func TestMarketCandidatesRecommendOneSellerPerCanonicalModel(t *testing.T) {
+	rules := strings.Replace(marketRulesFixture, `"reviewed": ["known"]`, `"reviewed": ["known","seller"]`, 1)
+	rules = strings.Replace(rules, `"known":["cached","written"]`, `"known":["cached","written"],"seller":["cached","written"],"maker":["cached","written"]`, 1)
+	const shared = `,"canonicalModelId":"maker/shared"`
+	const withoutReview = `,"canonicalModelId":"maker/second"`
+	choice, err := chooseFrom(t, rules,
+		marketEntry("home", "today", 10, 50, ""),
+		marketEntry("home", "test-shared", 4, 5, shared),
+		marketEntry("home", "test-shared-alias", 5, 5, shared),
+		marketEntry("known", "regional", 4, 5, shared),
+		marketEntry("seller", "included", 2, 5, shared),
+		marketEntry("strange", "cheapest", 1, 5, shared),
+		marketEntry("maker", "direct", 3, 5, withoutReview),
+		marketEntry("strange", "resale", 1, 5, withoutReview),
+		marketEntry("strange", "regional", 1, 5, ""),
+		marketEntry("known", "different", 1, 5, `,"canonicalModelId":"other/shared"`),
+		marketEntry("known", "bare", 1, 5, `,"canonicalModelId":"bare"`),
+		marketEntry("strange", "bare", 1, 5, `,"canonicalModelId":"bare"`),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := candidateNames(choice.Test); !slices.Equal(got, []string{"home/test-shared", "home/test-shared-alias"}) {
+		t.Errorf("catalog attribution changed the test group: %v", got)
+	}
+	want := []string{"known/bare", "known/different", "strange/bare", "strange/regional", "seller/included", "maker/direct"}
+	if got := candidateNames(choice.Recommend); !slices.Equal(got, want) {
+		t.Fatalf("wrong recommendations: got %v, want %v", got, want)
+	}
+	if got := choice.Recommend[4].Needs; len(got) != 1 {
+		t.Errorf("the chosen reviewed seller should only need access: %v", got)
+	}
+	if got := choice.Recommend[5].Needs; len(got) != 2 {
+		t.Errorf("the maker still needs access and a review: %v", got)
+	}
+}
+
 // The rules ask for a context of 100,000 tokens, so a price that starts below that is what a task pays.
 func TestMarketCandidatesPayThePriceOfALongRequest(t *testing.T) {
 	long := func(above int, input float64) string {

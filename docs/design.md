@@ -148,8 +148,9 @@ model. The importer converts saved models.dev and OpenRouter catalogs into that 
 observations use OpenRouter's own model identifiers and base text token rates. Advertised tool calling,
 reasoning support and context size remain observations. Missing capability fields stay unknown. Check
 the provider documentation before selecting an experiment. `market-candidates` picks what is worth a test with fixed rules from a
-reviewed file, so nothing a catalog says can change them. A public price only decides what gets tested. `market-update` reads models.dev once a
-day and keeps the last good list when that fails or the list is suddenly very different. The workflow settings
+reviewed file. Models.dev's canonical ID can group recommendations for the same underlying model.
+Each representative uses its own seller's eligibility, price and review status. A public price only decides what gets tested.
+`market-update` reads models.dev once a day and keeps the last good list when that fails or the list is suddenly very different. The workflow settings
 and accepted-result comparisons govern which options run.
 
 Options are compared per kind of task, in two stages. The rule below was

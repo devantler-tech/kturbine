@@ -35,11 +35,12 @@ func (p modelsDevPrices) over(base map[string]*float64) map[string]*float64 {
 }
 
 type modelsDevModel struct {
-	ID          string `json:"id"`
-	ReleaseDate string `json:"release_date"`
-	ToolCalling *bool  `json:"tool_call"`
-	Reasoning   *bool  `json:"reasoning"`
-	Limit       struct {
+	ID               string `json:"id"`
+	CanonicalModelID string `json:"canonical_model_id"`
+	ReleaseDate      string `json:"release_date"`
+	ToolCalling      *bool  `json:"tool_call"`
+	Reasoning        *bool  `json:"reasoning"`
+	Limit            struct {
 		Context *int `json:"context"`
 	} `json:"limit"`
 	Cost *struct {
@@ -109,11 +110,12 @@ func importModelsDev(file io.Reader) ([]marketModel, error) {
 
 func (source modelsDevModel) marketModel(id marketModelID) (marketModel, error) {
 	model := marketModel{
-		marketModelID: id,
-		ReleasedOn:    marketReleaseDate(source.ReleaseDate),
-		ToolCalling:   source.ToolCalling,
-		Reasoning:     source.Reasoning,
-		ContextTokens: source.Limit.Context,
+		marketModelID:    id,
+		CanonicalModelID: source.CanonicalModelID,
+		ReleasedOn:       marketReleaseDate(source.ReleaseDate),
+		ToolCalling:      source.ToolCalling,
+		Reasoning:        source.Reasoning,
+		ContextTokens:    source.Limit.Context,
 	}
 	// The list says 0 for some models that make pictures. That is no size, so it stays unknown.
 	if model.ContextTokens != nil && *model.ContextTokens == 0 {

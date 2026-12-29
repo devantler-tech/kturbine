@@ -76,6 +76,7 @@ The market report reads two JSON arrays of model entries. Each entry has a `prov
 Optional fields include `prices` (public US dollars per million tokens, keyed by `input`, `cached`, `written`
 or `output`), `longPrices` (the prices of a request larger than `aboveTokens`), `reasoningLevels` (an array of names), `releasedOn` (a day or a month), and `retireOn` (a date such as `2027-01-31`).
 The importers also record advertised `toolCalling`, `reasoning`, and `contextTokens` when the source provides them.
+Models.dev entries can also supply a `canonicalModelId` for the underlying model across sellers.
 An omitted field stays unknown. An explicit false capability or zero price keeps its published meaning.
 The report lists new entries, observed field changes and entries missing from the newer file. A missing
 entry calls for a source check. A provider's stated retirement date is a separate field.
@@ -120,6 +121,9 @@ It reads no network and starts nothing. The rules are a reviewed file:
 - When a model in use has an end date, a newer one from its provider goes first, at any price.
 - `plans` and `reviewed` name providers whose terms and handling of data somebody has read and accepted. For any other provider
   the recommendation says that this is missing.
+- Recommendations with the same canonical model ID appear once. The cheapest eligible reviewed seller represents the model.
+  If no eligible seller is reviewed, the maker represents it when listed, or the cheapest eligible seller does. These
+  recommendations still require a provider review. Entries without a usable canonical ID keep separate recommendations.
 
 `market-update` is the daily run. It reads models.dev without a key and keeps the list in the file it is given. Its report has the
 changes since the last good list, when that was read, and the three groups.
