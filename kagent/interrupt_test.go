@@ -63,13 +63,13 @@ func TestSessionStops(t *testing.T) {
 			service := c.HTTP
 			c.HTTP = &http.Client{Transport: roundTrip(func(req *http.Request) (*http.Response, error) {
 				defer func() { _ = req.Body.Close() }()
-				copy, err := req.GetBody()
+				body, err := req.GetBody()
 				if err != nil {
 					t.Fatal(err)
 				}
-				defer func() { _ = copy.Close() }()
+				defer func() { _ = body.Close() }()
 				var call struct{ Method string }
-				if err := json.NewDecoder(copy).Decode(&call); err != nil {
+				if err := json.NewDecoder(body).Decode(&call); err != nil {
 					t.Fatal(err)
 				}
 				interrupt("before " + call.Method)
