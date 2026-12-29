@@ -244,6 +244,10 @@ func (c *Cluster) pod(ctx context.Context, step string, life time.Duration, befo
 	}
 	if before != nil {
 		spec["initContainers"] = []object{before}
+		// The network drops a check's questions for names without an answer. With the usual settings each
+		// lookup waits up to 40 seconds, and a test with many of them passes or fails by chance. The proof
+		// in before still asks the cluster's own name server.
+		spec["dnsConfig"] = object{"options": []object{{"name": "timeout", "value": "2"}, {"name": "attempts", "value": "1"}}}
 	}
 	name := "kturbine-" + step + "-" + strings.ToLower(rand.Text())
 	defer func() {

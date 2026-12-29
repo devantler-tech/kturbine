@@ -304,7 +304,7 @@ second runs the checks and may reach only the engine's file server, where every 
 - a network rule for Pods with the label `kturbine/step: fetch`: names, the module proxy and the engine's file server;
 - a network rule for Pods with the label `kturbine/step: check`: the engine's file server only, and no names
   (DNS). Before the checks start, the Pod tries the Kubernetes API, two addresses on the
-  internet and a name. If one answers, nothing runs. It does not notice an open address that only your network has,
+  internet and a name. If one answers within two seconds, nothing runs. It does not notice an open address that only your network has,
   or a resolver that does not know that name. The first rule is not tested;
 - a role for the engine there: create, get, list, delete and deletecollection on `pods`, get on `pods/log`;
 - a limit on processes per Pod (`podPidsLimit`) on its nodes. A Pod cannot set one itself;
