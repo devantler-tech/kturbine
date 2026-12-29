@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/big"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -96,9 +97,18 @@ func steps(all []cascade.Step) string {
 	return strings.Join(names, ", then ")
 }
 
-// each is the cost of one accepted result.
+// each is the cost of one accepted result for display.
 func each(cost budget.Micro, r records.Result) budget.Micro {
 	return cost / budget.Micro(r.Accepted)
+}
+
+// compareCost ranks comparable options with accepted results. Keep the ratio
+// exact so rounding for display never makes different costs tie.
+func compareCost(a, b records.Result) int {
+	ratio := func(r records.Result) *big.Rat {
+		return big.NewRat(int64(cmp.Or(r.Paid, r.Worth)), int64(r.Accepted))
+	}
+	return ratio(a).Cmp(ratio(b))
 }
 
 // suggest names the cheapest option that reaches the required share, or says why none. For
@@ -149,7 +159,7 @@ func suggest(kind string, difficulty cascade.Difficulty, choice cascade.Choice, 
 		if sensitive {
 			return cmp.Compare(b.Share(), a.Share())
 		}
-		return cmp.Compare(each(a.Paid+a.Worth, a), each(b.Paid+b.Worth, b)) // one of the two is zero
+		return compareCost(a, b)
 	}).Name, nil
 }
 

@@ -38,6 +38,7 @@
     "healthchecks",
     "httptest",
     "jscpd",
+    "jsontext",
     "kagent",
     "keygen",
     "khoist",
