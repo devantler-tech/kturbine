@@ -17,7 +17,7 @@ reasoning level, and whether a subscription or a paid call does it.** It has thr
 
 | Part                                 | What it does                                                                                   | Today                                                                                                           |
 |--------------------------------------|------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------|
-| **The choice,** before a task starts | Picks one of the proven options, by difficulty, urgency and what is left of each plan          | Not built yet: each agent has one fixed model and level. [The rules](#which-option-does-a-task-get) are written |
+| **The choice,** before a task starts | Picks one of the proven options, by difficulty, urgency and what is left of each plan          | The engine [chooses](#which-option-does-a-task-get) among reviewed options. Each lane fixes a model and level.  |
 | **The harness,** inside each run     | Carries the choice out, paces a subscription, and saves notes while the agent works            | In `devantler-tech/platform`, in every scheduled run                                                            |
 | **The scoreboard,** outside the runs | Keeps what was accepted, how fast and at what cost, for every provider and way of paying alike | Here, tested with scripted answers                                                                              |
 
@@ -48,7 +48,7 @@ Choosing happens once per task, above kagent. A router between an agent and a mo
 subscription lanes, which must use the providers' own tools, and it does not know whether the task succeeded.
 
 1. The engine takes a task that has checks a machine can run.
-2. It picks the reviewed workflow for that type of task. If there are several, they take turns, so each gets the same kind of work:
+2. It chooses among the proven options for the task. Without a qualifying option, the reviewed workflows take turns.
    - **Single:** one model. The default until results show something better.
    - **Cascade:** a cheaper model, then a stronger one once if the checks fail, with the evidence.
    - **Critique:** another provider's model reads the draft. Not built.

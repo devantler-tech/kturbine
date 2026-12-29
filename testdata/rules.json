@@ -1,0 +1,7 @@
+{
+  "inUse": [{"provider": "example", "model": "coder"}],
+  "plans": ["example"],
+  "contextTokens": 4096,
+  "tokens": {"input": 1, "cached": 0, "written": 0, "output": 1},
+  "saving": 0.2
+}
