@@ -71,6 +71,7 @@
     "readback",
     "resourcetype",
     "runlog",
+    "sendback",
     "seccomp",
     "serviceaccount",
     "sessionsvc",

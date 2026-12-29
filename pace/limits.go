@@ -123,6 +123,17 @@ func (l *Limits) ReadCodex(params json.RawMessage) {
 	}
 }
 
+// Used says whether at least this share of one of the plan's limits, in percent, is used and
+// the limit has not started again. A limit that could not be read is not used.
+func (l *Limits) Used(share float64, now time.Time) bool {
+	for _, w := range l.windows {
+		if w.Used >= share && w.Resets.After(now) {
+			return true
+		}
+	}
+	return false
+}
+
 // Facts are the report's lines: one for each window, and the
 // provider's own words where those are wanted.
 func (l *Limits) Facts() []string {
