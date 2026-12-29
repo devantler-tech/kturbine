@@ -3,6 +3,7 @@ package compare
 import (
 	"cmp"
 	"fmt"
+	"math/big"
 	"slices"
 
 	"github.com/devantler-tech/kturbine/budget"
@@ -37,8 +38,17 @@ type Side struct {
 	costs map[int]budget.Micro // by place, of the finished tries
 }
 
-// Each is the cost of one accepted result, with the failed tries.
+// Each is the cost of one accepted result for display, with the failed tries.
 func (s Side) Each() budget.Micro { return s.Worth / budget.Micro(max(s.Accepted, 1)) }
+
+// Rank the original totals without rounding or overflowing cross products.
+func (s Side) exactCost() *big.Rat {
+	return big.NewRat(int64(s.Worth), int64(max(s.Accepted, 1)))
+}
+
+func (s Side) twentyPercentLess() *big.Rat {
+	return new(big.Rat).Mul(s.exactCost(), big.NewRat(8, 10))
+}
 
 // Sides compares every option with the first. Removed lists the places of the tasks that are
 // out, and best is the option that wins among those that passed.
@@ -145,7 +155,7 @@ func (s Set) answer(places []int, side, today Side) (string, bool) {
 	case side.Unknown != "" || today.Unknown != "":
 		return fmt.Sprintf("%s, but the cost is not known: %s", quality, cmp.Or(side.Unknown, today.Unknown)), false
 	// 20 % less per accepted result, without the rounding of a division.
-	case 10*side.Worth*budget.Micro(today.Accepted) > 8*today.Worth*budget.Micro(side.Accepted):
+	case side.exactCost().Cmp(today.twentyPercentLess()) > 0:
 		return quality + ", but not at least 20 % cheaper", false
 	case 2*side.Cheaper <= enough:
 		return quality + ", but not cheaper in more than half of the tasks", false
@@ -159,10 +169,10 @@ func choose(sides []Side) string {
 	if len(passed) == 0 {
 		return ""
 	}
-	slices.SortStableFunc(passed, func(a, b Side) int { return cmp.Compare(a.Each(), b.Each()) })
+	slices.SortStableFunc(passed, func(a, b Side) int { return a.exactCost().Cmp(b.exactCost()) })
 	best := passed[0]
 	for _, side := range passed[1:] {
-		if 8*side.Each() <= 10*passed[0].Each() && side.Accepted > best.Accepted {
+		if side.twentyPercentLess().Cmp(passed[0].exactCost()) <= 0 && side.Accepted > best.Accepted {
 			best = side
 		}
 	}
