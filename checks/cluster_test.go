@@ -334,6 +334,9 @@ func TestTheScriptsMoveTheFiles(t *testing.T) {
 		if raw, _ := os.ReadFile(filepath.Join(root, "home/m/f")); works && string(raw) != "2" {
 			t.Fatalf("the download did not arrive: %q", raw)
 		}
+		if raw, _ := os.ReadFile(filepath.Join(root, "resolv.conf")); works && string(raw) != "nameserver 127.0.0.1\n" {
+			t.Fatalf("a lookup would wait: %q", raw)
+		}
 	}
 }
 

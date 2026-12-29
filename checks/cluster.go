@@ -93,7 +93,11 @@ mkdir "$HOME"
 curl -fsS -o /tmp/home "$KTURBINE_HOME"
 tar -xf /tmp/source -C /work
 tar -xf /tmp/home -C "$HOME"
-rm /tmp/source /tmp/home`
+rm /tmp/source /tmp/home
+# The rule drops a question without an answer, so every lookup in a check would wait for its time limit.
+# Nobody listens at this address, so each fails at once, as in Docker. The check gets it as its
+# /etc/resolv.conf. The questions above still went to the real name server.
+echo "nameserver 127.0.0.1" >"$HOME/../resolv.conf"`
 
 // place waits for a free slot and makes a directory with the source in it. The caller calls end.
 func (c *Cluster) place(ctx context.Context, source []byte) (dir string, end func() error, err error) {
@@ -149,7 +153,9 @@ func (c *Cluster) run(ctx context.Context, plan Plan, files []byte, home string)
 	from, down := c.share(source, false), c.share(home, false)
 	defer c.forget(from, down)
 	unpack := c.container(plan, "unpack", unpackScript, map[string]string{"KTURBINE_SOURCE": from, "KTURBINE_HOME": down, "KTURBINE_PUBLIC": public, "KTURBINE_NAME": name})
-	end, err := c.pod(ctx, "check", prepare+plan.Limit, unpack, c.container(plan, "check", plan.Check, nil), plan.Limit)
+	check := c.container(plan, "check", plan.Check, nil)
+	check["volumeMounts"] = append(check["volumeMounts"].([]object), object{"name": "home", "mountPath": "/etc/resolv.conf", "subPath": "resolv.conf", "readOnly": true})
+	end, err := c.pod(ctx, "check", prepare+plan.Limit, unpack, check, plan.Limit)
 	switch {
 	case err != nil:
 		return false, "", fmt.Errorf("check: %w", err)

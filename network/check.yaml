@@ -1,0 +1,64 @@
+# A Pod that runs checks, as checks/cluster.go makes it: no names, and its own /etc/resolv.conf.
+# Both containers look up a name that exists, one with Go's own resolver and one with the system's.
+# test.sh fills in NAME. For the Pod "slow" it takes the marked line out.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: NAME
+  namespace: kturbine-lanes
+  labels: { kturbine/role: agent }
+  annotations:
+    checkov.io/skip1: CKV_K8S_43=test.sh builds one of the images, so it has no digest yet
+    checkov.io/skip2: CKV_K8S_15=that image is in no registry to pull from
+    checkov.io/skip3: CKV_K8S_8=it only runs for seconds
+    checkov.io/skip4: CKV_K8S_9=it only runs for seconds
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  securityContext:
+    {
+      runAsNonRoot: true,
+      runAsUser: 65532,
+      runAsGroup: 65532,
+      fsGroup: 65532,
+      seccompProfile: { type: RuntimeDefault },
+    }
+  initContainers:
+    - name: unpack
+      image: &image golang@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1
+      command: [sh, -ec, 'echo "nameserver 127.0.0.1" >/home/resolv.conf']
+      securityContext: &locked
+        {
+          allowPrivilegeEscalation: false,
+          capabilities: { drop: [ALL] },
+          readOnlyRootFilesystem: true,
+        }
+      resources: &small
+        {
+          requests: { cpu: 10m, memory: 32Mi },
+          limits: { cpu: 500m, memory: 128Mi },
+        }
+      volumeMounts: [{ name: home, mountPath: /home }]
+  containers:
+    - name: go
+      image: kturbine-network:local
+      imagePullPolicy: Never
+      args: [lookup]
+      securityContext: *locked
+      resources: *small
+      volumeMounts: &mounts
+        - { name: home, mountPath: /home }
+        - { name: home, mountPath: /etc/resolv.conf, subPath: resolv.conf, readOnly: true } # only in a check
+    - name: system
+      image: *image
+      # getent answers 2 for a name that it does not find, and timeout 124 for one that still waits.
+      command:
+        - sh
+        - -c
+        - |
+          timeout 2 getent hosts example.com
+          case $? in 2) echo "failed at once" ;; 124) echo "still waiting"; exit 1 ;; *) echo "unexpected"; exit 1 ;; esac
+      securityContext: *locked
+      resources: *small
+      volumeMounts: *mounts
+  volumes: [{ name: home, emptyDir: {} }]

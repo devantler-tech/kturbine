@@ -187,6 +187,12 @@
           {
             "mountPath": "/tmp",
             "name": "tmp"
+          },
+          {
+            "mountPath": "/etc/resolv.conf",
+            "name": "home",
+            "readOnly": true,
+            "subPath": "resolv.conf"
           }
         ],
         "workingDir": "/work"
@@ -198,7 +204,7 @@
         "command": [
           "sh",
           "-ec",
-          ": \"$${KUBERNETES_SERVICE_HOST:?}\" \"$${KUBERNETES_SERVICE_PORT:?}\"\ncurl -fsS -o /tmp/source \"$$KTURBINE_SOURCE\"\nhost=$$KUBERNETES_SERVICE_HOST\ncase $$host in *:*) host=\"[$$host]\" ;; esac\nfor address in \"$$host:$$KUBERNETES_SERVICE_PORT\" $$KTURBINE_PUBLIC; do\n  code=0\n  took=$$(curl -sk -m 5 -o /dev/null -w '%{time_connect}' \"http://$$address/\") || code=$$?\n  case \"$$code $$took\" in \"7 \"*|\"28 0.000000\") ;; *) echo \"the network is open (curl $$code)\"; exit 1 ;; esac\ndone\n# A question for a name can carry data out, so nobody may answer one either.\ncode=0\ntook=$$(curl -sk -m 5 -o /dev/null -w '%{time_namelookup}' \"http://$$KTURBINE_NAME/\") || code=$$?\ncase \"$$code $$took\" in \"6 0.000000\"|\"28 0.000000\") ;; *) echo \"the network is open (names, curl $$code)\"; exit 1 ;; esac\nmkdir \"$$HOME\"\ncurl -fsS -o /tmp/home \"$$KTURBINE_HOME\"\ntar -xf /tmp/source -C /work\ntar -xf /tmp/home -C \"$$HOME\"\nrm /tmp/source /tmp/home"
+          ": \"$${KUBERNETES_SERVICE_HOST:?}\" \"$${KUBERNETES_SERVICE_PORT:?}\"\ncurl -fsS -o /tmp/source \"$$KTURBINE_SOURCE\"\nhost=$$KUBERNETES_SERVICE_HOST\ncase $$host in *:*) host=\"[$$host]\" ;; esac\nfor address in \"$$host:$$KUBERNETES_SERVICE_PORT\" $$KTURBINE_PUBLIC; do\n  code=0\n  took=$$(curl -sk -m 5 -o /dev/null -w '%{time_connect}' \"http://$$address/\") || code=$$?\n  case \"$$code $$took\" in \"7 \"*|\"28 0.000000\") ;; *) echo \"the network is open (curl $$code)\"; exit 1 ;; esac\ndone\n# A question for a name can carry data out, so nobody may answer one either.\ncode=0\ntook=$$(curl -sk -m 5 -o /dev/null -w '%{time_namelookup}' \"http://$$KTURBINE_NAME/\") || code=$$?\ncase \"$$code $$took\" in \"6 0.000000\"|\"28 0.000000\") ;; *) echo \"the network is open (names, curl $$code)\"; exit 1 ;; esac\nmkdir \"$$HOME\"\ncurl -fsS -o /tmp/home \"$$KTURBINE_HOME\"\ntar -xf /tmp/source -C /work\ntar -xf /tmp/home -C \"$$HOME\"\nrm /tmp/source /tmp/home\n# The rule drops a question without an answer, so every lookup in a check would wait for its time limit.\n# Nobody listens at this address, so each fails at once, as in Docker. The check gets it as its\n# /etc/resolv.conf. The questions above still went to the real name server.\necho \"nameserver 127.0.0.1\" \u003e\"$$HOME/../resolv.conf\""
         ],
         "env": [
           {

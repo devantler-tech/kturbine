@@ -43,8 +43,10 @@ func run(args []string) error {
 		// Its Pod has the same health check as the others.
 		go func() { _ = serve(http.HandlerFunc(model)) }()
 		return agent(args[1:])
+	case len(args) == 1 && args[0] == "lookup":
+		return lookup()
 	}
-	return errors.New("usage: network model | meter | agent <way out that has to work, or none>")
+	return errors.New("usage: network model | meter | agent <way out that has to work, or none> | lookup")
 }
 
 func serve(handler http.Handler) error {
@@ -129,6 +131,21 @@ func reach(address string) error {
 		return err
 	}
 	return conn.Close()
+}
+
+// lookup asks for a name where nobody may answer. That has to fail at once: with a wait for every
+// question, the checks of a large repository come close to their time limit.
+func lookup() error {
+	start := time.Now()
+	_, err := net.LookupHost("example.com")
+	switch took := time.Since(start); {
+	case err == nil:
+		return errors.New("a name got an answer")
+	case took > 2*time.Second:
+		return fmt.Errorf("still waiting after %s: %w", took.Round(time.Second), err)
+	}
+	fmt.Println("failed at once")
+	return nil
 }
 
 // agent tries every way out until exactly the wanted ones work.
