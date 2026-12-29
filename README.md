@@ -40,7 +40,9 @@ repositories, scripts and agents, and other set-ups need changes in the code.
 - `compare`: says which option tries a merged change next, and what the tries show.
 - `notes`: keeps an agent's notes in a WebDAV store and puts them aside when a run is cut off. A run can save a copy while it
   works. A run can also take a private snapshot, release the lease while it works and reconcile its edits with intervening saves
-  when it finishes. It comes from the Platform repository, and nothing here uses it yet.
+  when it finishes. `RunSnapshot` runs this sequence in a private scratch directory supplied by the harness. The harness owns
+  cleanup and restart recovery, and keeps the scratch copy when the store cannot confirm recovery. The package comes from
+  the Platform repository.
 - `pace`: reads what a subscription's provider says about its limits, and decides whether a run may work now or leaves the rest of the
   week to later runs. It comes from the Platform repository too, and nothing here uses it yet.
 - `runlog`: saves what a run did: its transcripts without secrets and private notes, a report, and a short row for comparisons. It

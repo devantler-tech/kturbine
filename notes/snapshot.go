@@ -16,6 +16,8 @@ const stagedSnapshotObject = stateFolder + "next-state.tar"
 // ErrPrivateRetention means the caller must keep the scratch directory for recovery.
 var ErrPrivateRetention = errors.New("private archive retention is unconfirmed")
 
+var errRecoveryRequired = errors.New("private archive recovery is required")
+
 // Snapshot holds one turn's private working notes and the baseline to reconcile against.
 type Snapshot struct {
 	store    *Store
@@ -27,6 +29,38 @@ type Snapshot struct {
 // Workspace is the directory the agent can change during its turn.
 func (turn Snapshot) Workspace() string {
 	return turn.working
+}
+
+// RunSnapshot restores private notes for a turn and saves them only when run
+// reports success without an error. The store has no lease during the turn.
+// As with BeginSnapshot, the caller provides a private scratch directory and
+// owns its lifetime, including recovery after an interrupted process. A
+// return matching ErrPrivateRetention means the caller must keep the scratch.
+func (s *Store) RunSnapshot(
+	ctx context.Context,
+	scratch string,
+	notice io.Writer,
+	retain func(string) error,
+	run func(context.Context, string) (bool, error),
+) error {
+	if run == nil {
+		return errors.New("snapshot turn is required")
+	}
+	if retain == nil {
+		return errRecoveryRequired
+	}
+	turn, err := s.BeginSnapshot(ctx, scratch, notice)
+	if err != nil {
+		return fmt.Errorf("restore private snapshot: %w", err)
+	}
+	success, err := run(ctx, turn.Workspace())
+	if !success || err != nil {
+		return err
+	}
+	if err := turn.Save(ctx, notice, retain); err != nil {
+		return err
+	}
+	return ctx.Err()
 }
 
 // BeginSnapshot restores the notes under a short lease and returns a working copy.
@@ -78,7 +112,7 @@ func (turn Snapshot) Save(ctx context.Context, notice io.Writer, retain func(str
 		return errors.New("private snapshot is not initialized")
 	}
 	if retain == nil {
-		return errors.New("private archive recovery is required")
+		return errRecoveryRequired
 	}
 	scratch := filepath.Dir(turn.working)
 	candidate := filepath.Join(scratch, "candidate.tar")
