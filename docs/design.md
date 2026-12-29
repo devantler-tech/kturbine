@@ -322,7 +322,9 @@ How the meter counts:
 - Every call has to fit at its worst case into what the task has left. So a limit is about what could be spent, not what is.
 - It counts one token per byte, which is far more than real, 36,000 tokens for each image to OpenAI, and the whole tool wherever a
   request refers to one.
-- A call that broke off, or that the provider answered with a server error, stays charged in full, because neither provider promises that it is free.
+- Cancellation before dispatch costs nothing. After dispatch, a broken call, server error or incomplete usage report keeps the full
+  reservation. Only a clear final receipt can reduce it, unless the provider confirms the request never ran.
+- A different model answering holds the task. A provider refusal still counts if the agent disconnects before it sees the answer.
 - An answer that reaches the lane's own output limit holds the task, even if the agent then goes on.
 - Claude Code's own summary of a long session starts a new conversation for the meter. A call that failed just before it, and was never repeated,
   holds the task.
