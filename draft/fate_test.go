@@ -1,6 +1,7 @@
 package draft
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -144,26 +145,31 @@ func TestAuditedBugReports(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		shortReference := fmt.Sprintf("#%d", audited.pull)
 		for _, tc := range []struct {
-			name, body, repository, issueType, created string
-			want                                       records.Fate
+			name, body, repository, issueType, created, referenced, edited string
+			want                                                           records.Fate
 		}{
-			{"audited", fmt.Sprintf("#%d introduced this behavior", audited.pull), repo, "Bug", audited.created, records.Repaired},
-			{"full link", fmt.Sprintf("https://github.com/%s/pull/%d", repo, audited.pull), repo, "Bug", audited.created, records.Repaired},
-			{"comment only", "No reference here", repo, "Bug", audited.created, records.Kept},
-			{"other issue type", fmt.Sprintf("#%d", audited.pull), repo, "Task", audited.created, records.Kept},
-			{"foreign bug", fmt.Sprintf("#%d", audited.pull), "devantler-tech/kturbine", "Bug", audited.created, records.Kept},
-			{"foreign reference", fmt.Sprintf("devantler-tech/kturbine#%d", audited.pull), repo, "Bug", audited.created, records.Kept},
-			{"different number", fmt.Sprintf("#%d0", audited.pull), repo, "Bug", audited.created, records.Kept},
-			{"before merge", fmt.Sprintf("#%d", audited.pull), repo, "Bug", "2026-12-24T05:00:00Z", records.Kept},
-			{"outside window", fmt.Sprintf("#%d", audited.pull), repo, "Bug", "2027-01-03T05:00:00Z", records.Kept},
+			{name: "audited", body: shortReference + " introduced this behavior", want: records.Repaired},
+			{name: "full link", body: fmt.Sprintf("https://github.com/%s/pull/%d", repo, audited.pull), want: records.Repaired},
+			{name: "comment only", body: "No reference here", want: records.Kept},
+			{name: "other issue type", body: shortReference, issueType: "Task", want: records.Kept},
+			{name: "foreign bug", body: shortReference, repository: "devantler-tech/kturbine", want: records.Kept},
+			{name: "foreign reference", body: "devantler-tech/kturbine" + shortReference, want: records.Kept},
+			{name: "different number", body: shortReference + "0", want: records.Kept},
+			{name: "before merge", body: shortReference, created: "2026-12-24T05:00:00Z", want: records.Kept},
+			{name: "outside window", body: shortReference, created: "2027-01-03T05:00:00Z", want: records.Kept},
+			{name: "late reference", body: shortReference, referenced: "2027-01-03T05:00:00Z", want: records.Kept},
+			{name: "late body edit", body: shortReference, edited: "2027-01-03T05:00:00Z", want: records.Kept},
 		} {
 			t.Run(fmt.Sprintf("%d/%s", audited.bug, tc.name), func(t *testing.T) {
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					created := cmp.Or(tc.created, audited.created)
 					_, _ = fmt.Fprintf(w, `{"data":{"repository":{"nameWithOwner":%q,"issue":{},"pullRequest":{
-					"state":"MERGED","mergedAt":%q,"timelineItems":{"nodes":[{"source":{
-					"body":%q,"createdAt":%q,"issueType":{"name":%q},"repository":{"nameWithOwner":%q}}}]}}}}}`,
-						repo, audited.merged, tc.body, tc.created, tc.issueType, tc.repository)
+					"state":"MERGED","mergedAt":%q,"timelineItems":{"nodes":[{"referencedAt":%q,"source":{
+					"body":%q,"createdAt":%q,"lastEditedAt":%q,"issueType":{"name":%q},"repository":{"nameWithOwner":%q}}}]}}}}}`,
+						repo, audited.merged, cmp.Or(tc.referenced, created), tc.body, created, cmp.Or(tc.edited, created),
+						cmp.Or(tc.issueType, "Bug"), cmp.Or(tc.repository, repo))
 				}))
 				defer server.Close()
 				g := &GitHub{URL: server.URL, HTTP: server.Client(), Token: func(context.Context) (string, error) { return "t", nil }}

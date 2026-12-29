@@ -37,7 +37,8 @@ const (
 	repairPR  = `... on PullRequest{title mergedAt repository{nameWithOwner}}`
 	fateQuery = `query($owner:String!,$name:String!,$pull:Int!,$issue:Int!,$preview:Boolean!){repository(owner:$owner,name:$name){nameWithOwner
 pullRequest(number:$pull){state mergedAt closedAt timelineItems(last:100,itemTypes:[CROSS_REFERENCED_EVENT]){pageInfo{hasPreviousPage} nodes{
-... on CrossReferencedEvent{source{` + repairPR + ` ... on Issue @include(if:$preview){body createdAt issueType{name} repository{nameWithOwner}}}}}}}
+... on CrossReferencedEvent{referencedAt:createdAt @include(if:$preview) source{` + repairPR + `
+... on Issue @include(if:$preview){body createdAt lastEditedAt issueType{name} repository{nameWithOwner}}}}}}}
 issue(number:$issue){timelineItems(last:100,itemTypes:[CROSS_REFERENCED_EVENT,REOPENED_EVENT]){pageInfo{hasPreviousPage} nodes{
 ... on CrossReferencedEvent{source{` + repairPR + `}} ... on ReopenedEvent{createdAt}}}}}}`
 )
@@ -55,6 +56,7 @@ type timeline struct {
 			MergedAt  time.Time `json:"mergedAt"`
 			Body      string    `json:"body"`
 			CreatedAt time.Time `json:"createdAt"`
+			EditedAt  time.Time `json:"lastEditedAt"`
 			IssueType struct {
 				Name string `json:"name"`
 			} `json:"issueType"`
@@ -62,7 +64,8 @@ type timeline struct {
 				NameWithOwner string `json:"nameWithOwner"`
 			} `json:"repository"`
 		} `json:"source"`
-		CreatedAt time.Time `json:"createdAt"` // of the issue being opened again
+		CreatedAt    time.Time `json:"createdAt"` // of the issue being opened again
+		ReferencedAt time.Time `json:"referencedAt"`
 	} `json:"nodes"`
 }
 
@@ -151,7 +154,9 @@ func (g *GitHub) readFates(ctx context.Context, d records.Draft, now time.Time, 
 			`/pull/)` + strconv.Itoa(number) + `([^a-z0-9_]|$)`)
 		for _, event := range p.TimelineItems.Nodes {
 			source := event.Source
-			if source.IssueType.Name == "Bug" && source.Repository.NameWithOwner == r.NameWithOwner && within(source.CreatedAt) && reference.MatchString(source.Body) {
+			// GitHub returns the current body. A later edit cannot prove what it said at the cutoff.
+			if source.IssueType.Name == "Bug" && source.Repository.NameWithOwner == r.NameWithOwner &&
+				within(source.CreatedAt) && within(event.ReferencedAt) && !source.EditedAt.After(end) && reference.MatchString(source.Body) {
 				return FateComparison{Current: records.Kept, Preview: records.Repaired}, nil
 			}
 		}

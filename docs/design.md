@@ -235,7 +235,8 @@ The first [audit fixtures](../draft/testdata/repair-audit.json) replay confirmed
 The tests also move each repair outside the seven-day window to check that it leaves the original verdict alone.
 The [kept fixtures](../draft/testdata/kept-audit.json) replay two changes checked against their public histories
 at seven and thirty days. The candidate rule's Bug fixtures replay two regressions explicitly linked to their changes
-by a same-repository Bug published inside the first window. Comment-only and out-of-window references do not count.
+by a same-repository Bug published inside the first window. The Bug and its reference must both appear inside the window,
+and the latest edit must be no later than its end. A reference only in a comment cannot supply that evidence.
 
 **When the measure fails.** Few failures, or none, are no reason to skip the second look: the accepted results decide. If the
 second look finds more than 2 wrong verdicts among the 10 accepted results, if it is missing, or if it is older than 60 results,
