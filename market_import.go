@@ -65,7 +65,7 @@ func importMarketCatalog(args []string, out io.Writer) error {
 	}
 	file, err := os.Open(args[1])
 	if err != nil {
-		return err
+		return fmt.Errorf("%w. Check the snapshot path and read permissions", err)
 	}
 	defer func() { _ = file.Close() }()
 
@@ -76,15 +76,19 @@ func importMarketCatalog(args []string, out io.Writer) error {
 		catalog, err = importOpenRouter(file)
 	}
 	if err != nil {
-		return fmt.Errorf("%s snapshot: %w", args[0], err)
+		return fmt.Errorf("check the complete %s snapshot %q: %w", args[0], args[1], err)
 	}
 	if len(catalog) == 0 {
-		return fmt.Errorf("%s catalog has no models", args[0])
+		return fmt.Errorf("%s catalog has no models in %q. Supply a complete snapshot", args[0], args[1])
 	}
 	slices.SortFunc(catalog, func(a, b marketModel) int {
 		return compareMarketModelIDs(a.marketModelID, b.marketModelID)
 	})
-	return json.MarshalWrite(out, catalog, json.Deterministic(true))
+	if err := json.MarshalWrite(out, catalog, json.Deterministic(true)); err != nil {
+		return err
+	}
+	_, err = io.WriteString(out, "\n")
+	return err
 }
 
 func importModelsDev(file io.Reader) ([]marketModel, error) {
