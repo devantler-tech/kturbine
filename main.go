@@ -628,27 +628,8 @@ func (c *config) run(ctx context.Context, out io.Writer, plans map[string]checks
 			return fmt.Errorf("lane %q still has a session, put it back into the settings", name)
 		}
 	}
-	finish := func() error {
-		// Sessions first: they cost something, and ending them needs neither Docker nor GitHub.
-		var running error
-		for name := range c.Lanes {
-			running = errors.Join(running, client.Recover(ctx, name))
-		}
-		if running != nil {
-			return fmt.Errorf("a session is not over: %w", running)
-		}
-		if err := gate.Clean(ctx); err != nil {
-			return fmt.Errorf("old check containers: %w", err)
-		}
-		left, err := store.Left()
-		if err != nil {
-			return err
-		}
-		if err := engine.Recover(ctx, book.Unfinished(), left); err != nil {
-			return fmt.Errorf("the last work is not settled: %w", err)
-		}
-		return claims.FreeAll()
-	}
+	cleanup := recovery{lanes: c.Lanes, endSession: client.Recover, cleanWorkers: gate.Clean, left: store.Left, engine: &engine, unfinished: book.Unfinished, release: claims.FreeAll}
+	finish := func() error { return cleanup.finish(ctx) }
 	if err := insist(ctx, finish); err != nil {
 		return err
 	}
