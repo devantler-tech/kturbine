@@ -228,4 +228,11 @@ second runs the checks and may reach only the engine's file server, where every 
 
 The engine's Pod needs its address in `POD_IP`, and a volume of its own for `checks.cluster.dir`,
 which two engines may not share.
-The image of a plan needs `sh`, `tar` and `curl`.
+The image of a plan needs `sh`, `tar`, `curl`, `find` and `chmod`.
+
+GNU tar keeps a 0500 cache directory read-only, while BusyBox transfers and
+repeat archives add owner write access (0700) so children can be restored,
+without changing file modes.
+
+If a worker dies or its result is incomplete, check its exit status, storage and
+logs before retrying. Restart the engine to finish removing old workers.

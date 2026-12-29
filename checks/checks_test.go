@@ -175,8 +175,12 @@ func TestTheGateDecides(t *testing.T) {
 		"the change broke it":     {files: map[string]string{"exit-2": "1"}, log: first + "exec true,rm," + second + "rm"},
 		"it was broken":           {files: map[string]string{"exit-2": "1", "exit-1": "1"}, err: "also fail without", log: first + "exec true,rm," + second + "exec true,rm"},
 		"out of memory":           {files: map[string]string{"exit-2": "137"}, err: "to their end", log: first + "rm"},
+		"worker terminated":       {files: map[string]string{"exit-2": "143"}, err: "to their end", log: first + "rm"},
+		"exit status lost":        {files: map[string]string{"exit-2": "255"}, err: "to their end", log: first + "rm"},
 		"a compiler was killed":   {files: map[string]string{"exit-2": "1", "said": "x: /go/compile: signal: killed\nFAIL x\n"}, err: "memory or disk", log: first + "rm"},
 		"the disk is full":        {files: map[string]string{"exit-2": "1", "said": "write /tmp/x: no space left on device\n"}, err: "memory or disk", log: first + "rm"},
+		"read-only disk":          {files: map[string]string{"exit-2": "1", "said": "write /tmp/x: read-only file system\n"}, err: "memory or disk", log: first + "rm"},
+		"disk quota":              {files: map[string]string{"exit-2": "1", "said": "write /tmp/x: disk quota exceeded\n"}, err: "memory or disk", log: first + "rm"},
 		"the container went away": {files: map[string]string{"exit-2": "1", "gone": ""}, err: "went away", log: first + "exec true,rm"},
 		"no container":            {files: map[string]string{"nospace": ""}, err: "create", log: "create,rm"},
 	} {
@@ -212,18 +216,26 @@ func TestTheGateDecides(t *testing.T) {
 func TestCleanRemovesOldContainers(t *testing.T) {
 	dir := t.TempDir()
 	docker := filepath.Join(dir, "docker")
-	if err := os.WriteFile(docker, []byte("#!/bin/sh\ncase $1 in ps) cat '"+dir+"/old';; *) echo \"$*\" > '"+dir+"/removed';; esac\n"), 0o700); err != nil {
+	const script = `#!/bin/sh
+cd "$(dirname "$0")" || exit 1
+case "$1" in
+ps) echo "daemon warning" >&2; cat old ;;
+rm) test "$2" = --force || exit 2; shift 2; printf '%s\n' "$@" >> removed ;;
+*) exit 2 ;;
+esac
+`
+	if err := os.WriteFile(docker, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for old, want := range map[string]string{"": "", "a1\nb2\n": "rm --force a1 b2\n"} {
+	for _, old := range []string{"", "a1\nb2\n", strings.Repeat("123456789abc\n", maxEvidence/12)} {
 		if err := os.WriteFile(filepath.Join(dir, "old"), []byte(old), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := (&Gate{Docker: docker, Label: "l"}).Clean(context.Background()); err != nil {
+		if err := (&Gate{Docker: docker, Label: "l"}).Clean(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		if raw, _ := os.ReadFile(filepath.Join(dir, "removed")); string(raw) != want {
-			t.Fatalf("removed %q", raw)
+		if raw, _ := os.ReadFile(filepath.Join(dir, "removed")); string(raw) != old {
+			t.Fatalf("removed %.60q, want %.60q", raw, old)
 		}
 		_ = os.Remove(filepath.Join(dir, "removed"))
 	}

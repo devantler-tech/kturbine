@@ -36,8 +36,6 @@ var (
 	level  = regexp.MustCompile(`(?m)^\[lane\] this turn ran at (.+) effort$`)
 	count  = regexp.MustCompile(`(?m)^\[lane\] this turn used (\d+) input, (\d+) cached, (\d+) written, (\d+) output tokens$`)
 	week   = regexp.MustCompile(`(?m)^\[lane\] the plan's week is (\d+(?:\.\d+)?)% used and ends (\S+)$`)
-	// A provider may answer with the dated name of the same model.
-	dated = regexp.MustCompile(`^-(\d{8}|\d{4}-\d{2}-\d{2})$`)
 )
 
 var claude = regexp.MustCompile(`(?i)claude|opus|sonnet|haiku`)
@@ -162,7 +160,7 @@ func (t a2aTask) models() []string {
 // only returns an error if any other model than the wanted one has answered.
 func (t a2aTask) only(want string) error {
 	for _, got := range t.models() {
-		if rest, same := strings.CutPrefix(got, want); !same || rest != "" && !dated.MatchString(rest) {
+		if !cascade.SameModel(want, got) {
 			return fmt.Errorf("the settings say model %s, but %s answered", want, got)
 		}
 	}

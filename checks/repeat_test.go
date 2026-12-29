@@ -157,7 +157,13 @@ func TestARepeatInACluster(t *testing.T) {
 	if err := os.WriteFile(token, []byte("secret\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	fake := &fakeCluster{t: t, pods: map[string]*fakePod{}, answer: func(*fakePod) string { return ended("0", "") }}
+	var fetch string
+	fake := &fakeCluster{t: t, pods: map[string]*fakePod{}, answer: func(p *fakePod) string {
+		if p.step == "fetch" {
+			fetch = p.env["KTURBINE_FETCH"]
+		}
+		return ended("0", "")
+	}}
 	api := httptest.NewServer(fake)
 	defer api.Close()
 	cluster := &Cluster{API: api.URL, TokenFile: token, HTTP: api.Client(), Namespace: "n", Dir: t.TempDir(),
@@ -169,6 +175,20 @@ func TestARepeatInACluster(t *testing.T) {
 	task.Repeat.Modules = filepath.Join(t.TempDir(), "modules")
 	if err := gate.Download(t.Context(), *task.Repeat, merged, task.Repeat.Modules); err != nil {
 		t.Fatal(err)
+	}
+	// A repeat archive can be unpacked by a different image from the one
+	// that created it. Exercise its fetch step with an offline substitute for Go.
+	home := t.TempDir()
+	cmd := exec.Command("sh", "-ec", `mkdir app
+go() { mkdir -m 500 "$HOME/m"; }
+`+strings.ReplaceAll(fetch, "$$", "$"))
+	cmd.Dir = home
+	cmd.Env = []string{"HOME=" + home, "GOPATH=" + home + "/go", "PATH=" + os.Getenv("PATH")}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if got, err := os.Stat(filepath.Join(home, "m")); err != nil || got.Mode().Perm() != 0o700 {
+		t.Fatalf("unusable repeat archive: %v %v", got, err)
 	}
 	for range 2 { // fakeCluster looks at what the check downloads
 		if passed, said, err := gate.judge(t.Context(), *task.Repeat, merged, merged.Tree); !passed || err != nil {

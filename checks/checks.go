@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -88,13 +89,18 @@ func (g *Gate) Clean(ctx context.Context) error {
 	if g.Cluster != nil {
 		return g.Cluster.clean(ctx)
 	}
-	left, _, err := g.docker(ctx, nil, "ps", "--all", "--quiet", "--filter", "label="+g.Label)
-	if err != nil || strings.TrimSpace(left) == "" {
-		return err
-	}
-	out, _, err := g.docker(ctx, nil, append([]string{"rm", "--force"}, strings.Fields(left)...)...)
+	// The list of IDs is data. Keep it separate from stderr and the bounded
+	// tail used for diagnostics, even after a stop with many live workers.
+	var left bytes.Buffer
+	out, _, err := g.dockerTo(ctx, nil, &left, "ps", "--all", "--quiet", "--filter", "label="+g.Label)
 	if err != nil {
-		return fmt.Errorf("remove old containers: %w: %s", err, out)
+		return fmt.Errorf("list old containers: %w: %s", err, out)
+	}
+	for ids := range slices.Chunk(strings.Fields(left.String()), 128) {
+		out, _, err := g.docker(ctx, nil, append([]string{"rm", "--force"}, ids...)...)
+		if err != nil {
+			return fmt.Errorf("remove old containers: %w: %s", err, out)
+		}
 	}
 	return nil
 }
@@ -135,10 +141,10 @@ func (g *Gate) run(ctx context.Context, plan Plan, w *work.Work, tree, home stri
 		return false, "", ctx.Err()
 	case limited.Err() != nil:
 		return false, fmt.Sprintf("the checks did not end within %s\n%s", plan.Limit, out), nil
-	case code < 1 || code == 125 || code == 126 || code == 127 || code == 137: // 137: killed, mostly for memory
-		return false, "", fmt.Errorf("the checks did not run to their end: %w: %s", err, out)
+	case code < 1 || unjudged[code]:
+		return false, "", fmt.Errorf("the checks did not run to their end. Check the worker's exit status and resource limits before retrying: %w: %s", err, out)
 	case machine.MatchString(out):
-		return false, "", fmt.Errorf("the checks ran out of memory or disk: %s", out)
+		return false, "", fmt.Errorf("the checks could not finish. Check memory or disk access and capacity, then retry: %s", out)
 	}
 	// Docker also answers 1 when the container is gone. Only a living one has judged.
 	alive, stop := context.WithTimeout(ctx, time.Minute)
@@ -150,8 +156,8 @@ func (g *Gate) run(ctx context.Context, plan Plan, w *work.Work, tree, home stri
 }
 
 // machine is what Go says when the compiler or a test was killed for its memory, or the disk was
-// full. The checks then end like failed ones, but nobody has judged the change.
-var machine = regexp.MustCompile(`(?m)signal: killed\)?$|no space left on device`)
+// unavailable. The checks then end like failed ones, but nobody has judged the change.
+var machine = regexp.MustCompile(`(?mi)signal: killed\)?$|no space left on device|read-only file system|disk quota exceeded`)
 
 // container starts a container with the files in /work and the downloads in its home. It
 // still has network. The caller calls end, also after an error.
@@ -211,8 +217,8 @@ func (g *Gate) docker(ctx context.Context, in io.Reader, args ...string) (string
 	return g.dockerTo(ctx, in, nil, args...)
 }
 
-// dockerTo writes the command's output to a file, if there is one. What it complains about is returned.
-func (g *Gate) dockerTo(ctx context.Context, in io.Reader, to *os.File, args ...string) (string, int, error) {
+// dockerTo writes the command's output to a separate destination, if there is one. What it complains about is returned.
+func (g *Gate) dockerTo(ctx context.Context, in io.Reader, to io.Writer, args ...string) (string, int, error) {
 	cmd := exec.CommandContext(ctx, g.Docker, args...)
 	var out tail
 	cmd.Stdin, cmd.Stdout, cmd.Stderr, cmd.WaitDelay = in, &out, &out, time.Second

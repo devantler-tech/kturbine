@@ -589,7 +589,10 @@ func (c *config) run(ctx context.Context, out io.Writer, plans map[string]checks
 		URL: c.Kagent.URL, HTTP: &http.Client{}, Headers: c.Kagent.Headers, Agents: agents, Alone: alone, Notes: c.path("notes"),
 		Poll: 5 * time.Second, Limit: time.Duration(c.SessionMinutes) * time.Minute, Grace: 2 * time.Minute,
 		Open:    openRun,
-		Allowed: ledger.Check, Collect: store.Collect, Free: claims.Free,
+		Allowed: ledger.Check, Collect: store.Collect,
+		// A session ending is only the first cleanup step. FreeAll gives
+		// claims back after the workers and unfinished runs are settled.
+		Free: func(string) error { return nil },
 	}
 	engine := cascade.Engine{
 		Runner: client, Gate: gate, Ledger: ledger, Claim: claims.Claim, Free: claims.Free, Renew: claims.Renew,
@@ -612,6 +615,13 @@ func (c *config) run(ctx context.Context, out io.Writer, plans map[string]checks
 		return err
 	}
 	for _, note := range notes {
+		// Only a renamed note can start a session. Sweep the staging files
+		// here under the engine lock, including those of removed lanes.
+		if strings.HasSuffix(note.Name(), ".json.new") && note.Type().IsRegular() {
+			if err := os.Remove(filepath.Join(client.Notes, note.Name())); err != nil {
+				return fmt.Errorf("check permission to remove unfinished session notes: %w", err)
+			}
+		}
 		if name, ok := strings.CutSuffix(note.Name(), ".json"); ok && agents[name] == "" {
 			return fmt.Errorf("lane %q still has a session, put it back into the settings", name)
 		}

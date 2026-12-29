@@ -171,7 +171,9 @@ func TestAHookThatIsStillAskingEndsWithTheRun(t *testing.T) {
 	<-asking
 	begun := time.Now()
 	end()
-	<-asked
+	if err := <-asked; err != nil {
+		t.Logf("hook stopped with the run: %v", err)
+	}
 	if time.Since(begun) > 8*time.Second {
 		t.Fatal("the hook held up the end of the run")
 	}

@@ -3,15 +3,21 @@ package meter
 import (
 	"bytes"
 	"encoding/json"
+	"strings"
+
+	"github.com/devantler-tech/kturbine/cascade"
 )
 
 // observer reads the usage from an answer that passes by. Without a complete,
 // final usage it fully understands, it knows nothing.
 type observer struct {
 	protocol Protocol
+	model    string
+	changed  bool // any event named a different model
 	stream   bool
 	buffer   []byte
 	seen     usage
+	hasInput bool // Messages may report input only in the first event
 	final    bool
 	unclear  bool
 	ended    bool // the answer is whole, even if its cost is not clear
@@ -39,10 +45,13 @@ func (o *observer) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func (o *observer) usage() (usage, bool) {
+func (o *observer) usage(readErr error) (usage, bool) {
 	o.event(o.buffer)
 	o.buffer = nil
-	return o.seen, o.final && !o.unclear
+	// Codex can leave after the final event. A failure inside an HTTP
+	// success can have counts too, but they may be partial.
+	o.ended = o.ended && (readErr == nil || o.over)
+	return o.seen, o.ended && o.final && !o.unclear && !o.failed && !o.changed
 }
 
 type reason struct {
@@ -50,6 +59,7 @@ type reason struct {
 }
 
 type envelope struct {
+	Model  string          `json:"model"`
 	Type   string          `json:"type"`
 	Object string          `json:"object"`
 	Tier   string          `json:"service_tier"`
@@ -60,9 +70,11 @@ type envelope struct {
 	Delta   json.RawMessage `json:"delta"`
 	Cut     reason          `json:"incomplete_details"`
 	Message struct {
+		Model string          `json:"model"`
 		Usage json.RawMessage `json:"usage"`
 	} `json:"message"`
 	Response struct {
+		Model string          `json:"model"`
 		Tier  string          `json:"service_tier"`
 		Cut   reason          `json:"incomplete_details"`
 		Usage json.RawMessage `json:"usage"`
@@ -80,7 +92,12 @@ func (o *observer) event(raw []byte) {
 		o.unclear = true
 		return
 	}
-	o.failed = o.failed || event.Type == "error" || event.Type == "response.failed"
+	for _, got := range []string{event.Model, event.Message.Model, event.Response.Model} {
+		if got != "" && !cascade.SameModel(o.model, got) {
+			o.changed = true
+		}
+	}
+	o.failed = o.failed || event.Type == "error"
 	switch o.protocol {
 	case Messages:
 		switch event.Type {
@@ -101,21 +118,25 @@ func (o *observer) event(raw []byte) {
 		switch {
 		case event.Type == "response.completed" || event.Type == "response.incomplete" || event.Type == "response.failed":
 			o.ended, o.over = true, true
-			o.stopped(event.Type == "response.incomplete", event.Response.Cut.Reason)
+			o.stopped(strings.TrimPrefix(event.Type, "response."), event.Response.Cut.Reason)
 			o.openAI(event.Response.Usage, event.Response.Tier)
 		case event.Object == "response":
 			o.ended = true
-			o.stopped(event.Status == "incomplete", event.Cut.Reason)
-			o.failed = o.failed || event.Status == "failed"
+			o.stopped(event.Status, event.Cut.Reason)
 			o.openAI(event.Usage, event.Tier)
 		}
 	}
 }
 
-// stopped notes why an OpenAI answer is shorter than the model wanted.
-func (o *observer) stopped(early bool, why string) {
-	o.cut = early && why == "max_output_tokens"
-	o.failed = o.failed || early && !o.cut
+// A failed, cancelled or pending response is not a final receipt.
+func (o *observer) stopped(status, why string) {
+	switch {
+	case status == "", status == "completed":
+	case status == "incomplete" && why == "max_output_tokens":
+		o.cut = true
+	default:
+		o.failed = true
+	}
 }
 
 // counts reads a usage object by its known keys. Anything else that is not
@@ -195,7 +216,7 @@ func (o *observer) anthropic(raw json.RawMessage, last bool) {
 		return
 	}
 	c := o.open(raw)
-	input, _ := c.number("input_tokens")
+	input, hasInput := c.number("input_tokens")
 	output, hasOutput := c.number("output_tokens")
 	written, _ := c.number("cache_creation_input_tokens")
 	read, _ := c.number("cache_read_input_tokens")
@@ -227,7 +248,8 @@ func (o *observer) anthropic(raw json.RawMessage, last bool) {
 	o.seen.cacheWrite = written - o.seen.cacheWriteShort
 	o.seen.cacheRead = max(o.seen.cacheRead, read)
 	o.seen.output = max(o.seen.output, output)
-	o.final = o.final || last && hasOutput
+	o.hasInput = o.hasInput || hasInput
+	o.final = o.final || last && hasOutput && o.hasInput
 }
 
 func (o *observer) openAI(raw json.RawMessage, tier string) {

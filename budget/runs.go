@@ -15,7 +15,8 @@ type Runs struct {
 
 // OpenRuns opens the lane's own ledger, made with Create.
 func OpenRuns(path, stopFile string, day, forTask int64, now func() time.Time) (*Runs, error) {
-	ledger, err := Open(path, stopFile, Limits{Month: Micro(day * 31), Day: Micro(day), Run: Micro(forTask)}, now)
+	// Unlike a paid call, a run counts on its start day even after a crash.
+	ledger, err := openLedger(path, stopFile, Limits{Month: Micro(day * 31), Day: Micro(day), Run: Micro(forTask)}, now)
 	if err != nil {
 		return nil, err
 	}
@@ -38,7 +39,7 @@ func (r *Runs) OpenRun(lane, task string) (func() error, error) {
 			ErrDenied, lane, used.Day, r.day, used.Run, r.forTask)
 	}
 	// Settled at once, because an open entry counts for every day.
-	if err := r.ledger.Settle(id, 1); err != nil {
+	if err := r.ledger.settle(id, 1, true); err != nil {
 		return nil, err
 	}
 	return func() error { return nil }, nil

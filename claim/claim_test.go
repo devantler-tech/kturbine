@@ -450,8 +450,8 @@ func TestCloseWaitsAndLeavesTheNewestCommit(t *testing.T) {
 	go func() { closed <- c.Close() }()
 	wait(t, "the work to end", func() bool { return held.Err() != nil })
 	select {
-	case <-closed:
-		t.Fatal("Close did not wait for the renewal")
+	case err := <-closed:
+		t.Fatalf("Close did not wait for the renewal: %v", err)
 	case <-time.After(100 * time.Millisecond):
 	}
 	close(answerNow)
@@ -527,5 +527,27 @@ func TestAnUnclearRenewalIsTriedAgainSoonAndNoted(t *testing.T) {
 	}
 	if err := c.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRecoverStagedClaim(t *testing.T) {
+	dir := t.TempDir()
+	raw := `{"repo":"o/r","issue":"7","commits":["` + two + `"]}`
+	if err := os.WriteFile(filepath.Join(dir, one+".json.new"), []byte(raw), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s := &script{answers: map[string][]answer{"renew": {{two, 0}}, "retire": {{"", 0}}}}
+	c, err := Open(dir, s.run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.FreeAll(); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if s.seen("retire 7 "+two) != 1 || files(t, dir) != 0 {
+		t.Error("could not retire the claim written before rename")
 	}
 }

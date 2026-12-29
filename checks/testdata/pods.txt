@@ -15,7 +15,7 @@
         "command": [
           "sh",
           "-ec",
-          "mkdir \"$$HOME\"\ncurl -fsS -o /tmp/source \"$$KTURBINE_SOURCE\"\ntar -xf /tmp/source -C /work\nrm /tmp/source\nsh -ec \"$$KTURBINE_FETCH\"\ntar -cf /tmp/home -C \"$$HOME\" .\ncurl -fsS -T /tmp/home \"$$KTURBINE_HOME\""
+          "mkdir \"$$HOME\"\ncurl -fsS -o /tmp/source \"$$KTURBINE_SOURCE\"\ntar -xf /tmp/source -C /work\nrm /tmp/source\nsh -ec \"$$KTURBINE_FETCH\"\ncase \"$$(tar --version 2\u003e\u00261)\" in\n  *\"GNU tar\"*) ;;\n  *) find \"$$HOME\" -type d ! -perm -200 -exec chmod u+w {} + ;;\nesac\ntar -cf /tmp/home -C \"$$HOME\" .\ncurl -fsS -T /tmp/home \"$$KTURBINE_HOME\""
         ],
         "env": [
           {

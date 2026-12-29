@@ -300,7 +300,6 @@ func (m *Meter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusPaymentRequired, err.Error())
 		return
 	}
-	current.letThrough()
 	// Unless the provider clearly says less, the call cost all of it.
 	cost := worst
 	defer func() {
@@ -320,6 +319,14 @@ func (m *Meter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusInternalServerError, "the lane's address is not valid")
 		return
 	}
+	// A slow ledger sync may have outlasted the run. Until dispatch
+	// we know the provider has received nothing, so release in full.
+	if current.ctx.Err() != nil || ctx.Err() != nil {
+		cost = 0
+		refuse(w, http.StatusForbidden, "the run or request ended before dispatch")
+		return
+	}
+	current.letThrough()
 	// RoundTrip follows no redirect.
 	answer, err := m.client.RoundTrip(request)
 	if err != nil {
@@ -331,9 +338,11 @@ func (m *Meter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch failure := fmt.Errorf("the provider answered %d", answer.StatusCode); answer.StatusCode {
 	case http.StatusOK:
 	case http.StatusUnauthorized, http.StatusForbidden:
-		refused(failure)
+		// Once we know the provider refused, an agent disconnecting
+		// before we forward the status cannot erase that evidence.
+		current.refuse(fmt.Errorf("%w. Check the provider sign-in and lane permissions", failure))
 	default:
-		result(failure)
+		current.result(call.key, fmt.Errorf("%w. Check the request and provider status before retrying", failure))
 	}
 	if answer.StatusCode < 200 {
 		refuse(w, http.StatusBadGateway, "the provider gave an unexpected answer")
@@ -344,6 +353,7 @@ func (m *Meter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	seen := &observer{
 		protocol: lane.Protocol,
+		model:    lane.Model,
 		stream:   strings.HasPrefix(answer.Header.Get("Content-Type"), "text/event-stream"),
 	}
 	for _, key := range []string{"Content-Type", "Request-Id", "X-Request-Id", "Retry-After"} {
@@ -356,17 +366,17 @@ func (m *Meter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if answer.StatusCode != http.StatusOK {
 		return
 	}
-	used, known := seen.usage()
-	// Codex leaves as soon as it has read the last event.
-	whole := err == nil || seen.over
-	if known && whole {
+	used, known := seen.usage(err)
+	if known {
 		cost = lane.Price.cost(used)
 	}
-	incomplete := errors.New("the provider's answer was not complete")
+	incomplete := errors.New("the provider's answer was not complete. Check the provider status before retrying")
 	switch {
+	case seen.changed:
+		current.refuse(errors.New("a different model answered. Check the lane and provider settings"))
 	case seen.failed: // said by the provider, so it counts even if the agent left at once
 		current.result(call.key, incomplete)
-	case !whole || !seen.ended:
+	case !seen.ended:
 		result(incomplete)
 	case seen.cut && call.lowered:
 		current.refuse(fmt.Errorf("an answer ended at the lane's limit of %d tokens", call.output))
