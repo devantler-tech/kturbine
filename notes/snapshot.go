@@ -71,7 +71,8 @@ func (s *Store) restoreSnapshot(ctx context.Context, target string, notice io.Wr
 }
 
 // Save reconciles a successful turn with the current notes. On failure retain
-// receives the reconciled archive when available, or this turn's own archive.
+// receives a complete recovery archive when one exists. ErrPrivateRetention
+// tells the caller to keep the scratch directory if recovery is unconfirmed.
 func (turn Snapshot) Save(ctx context.Context, notice io.Writer, retain func(string) error) error {
 	if turn.store == nil {
 		return errors.New("private snapshot is not initialized")
@@ -82,8 +83,11 @@ func (turn Snapshot) Save(ctx context.Context, notice io.Writer, retain func(str
 	scratch := filepath.Dir(turn.working)
 	candidate := filepath.Join(scratch, "candidate.tar")
 	updated, err := WriteArchive(turn.working, candidate)
-	if err != nil || updated == turn.digest {
-		return err
+	if err != nil {
+		return errors.Join(ErrPrivateRetention, err)
+	}
+	if updated == turn.digest {
+		return nil
 	}
 	recoveryArchive, err := turn.commit(ctx, scratch, notice)
 	if err == nil {

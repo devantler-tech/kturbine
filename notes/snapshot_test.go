@@ -111,6 +111,52 @@ func TestSnapshotConflictPreservesCandidateAndCurrentArchive(t *testing.T) {
 	assertRestoredNotes(t, store, map[string]string{"same.md": "first turn"})
 }
 
+func TestSnapshotArchiveFailureKeepsWorkspace(t *testing.T) {
+	fixture := newTestStore(t)
+	store, err := New(fixture.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn := testSnapshot(t, store)
+	testNote(t, turn, "private.md", "unsaved turn")
+	candidate := filepath.Join(filepath.Dir(turn.Workspace()), "candidate.tar")
+	if err := os.Mkdir(candidate, 0700); err != nil {
+		t.Fatal(err)
+	}
+
+	err = turn.Save(t.Context(), io.Discard, func(string) error {
+		t.Fatal("cannot retain an archive that was never created")
+		return nil
+	})
+	var pathErr *os.PathError
+	if !errors.Is(err, ErrPrivateRetention) || !errors.As(err, &pathErr) || pathErr.Path != candidate {
+		t.Fatalf("got %v, want the archive error and a signal to keep the workspace", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(turn.Workspace(), "private.md")); err != nil || string(got) != "unsaved turn" {
+		t.Fatalf("workspace note = %q, %v", got, err)
+	}
+}
+
+func TestSnapshotMissingWorkspaceReturnsArchiveError(t *testing.T) {
+	fixture := newTestStore(t)
+	store, err := New(fixture.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn := testSnapshot(t, store)
+	if err := os.Remove(turn.Workspace()); err != nil {
+		t.Fatal(err)
+	}
+
+	err = turn.Save(t.Context(), io.Discard, func(string) error {
+		t.Fatal("cannot retain an archive from a missing workspace")
+		return nil
+	})
+	if !errors.Is(err, ErrPrivateRetention) || !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("got %v, want the missing-workspace error and a retention signal", err)
+	}
+}
+
 func TestSnapshotFailedUploadKeepsFence(t *testing.T) {
 	fixture := newTestStore(t)
 	store, err := New(fixture.url)

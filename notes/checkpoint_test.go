@@ -296,7 +296,8 @@ func TestNotesThatChangeBackReplaceACopyThatMayHaveBeenSaved(t *testing.T) {
 	defer stop()
 	step := 0
 	lease.Checkpoint([32]byte{}, io.Discard).Keep(ctx, folder, [32]byte{}, func(context.Context) error {
-		if !bytes.Contains(store.copied(), []byte(steps[step])) {
+		// A tick can already be ready when the last step cancels the loop.
+		if step == len(steps) || !bytes.Contains(store.copied(), []byte(steps[step])) {
 			return nil
 		}
 		if step++; step == len(steps) {
