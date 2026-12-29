@@ -378,7 +378,45 @@ func TestHowARunEnded(t *testing.T) {
 
 func TestALongLastMessageIsCut(t *testing.T) {
 	run := &Run{Final: strings.Repeat("æ", maxFinalMessage)}
-	if report := run.report("", 0, nil); len(report) > maxFinalMessage+400 || !strings.HasSuffix(report, "æ\n\n(cut at 65536 bytes)\n") {
+	if report := run.report("", 0, nil, NewRedactor()); len(report) > maxFinalMessage+400 || !strings.HasSuffix(report, "æ\n\n(cut at 65536 bytes)\n") {
 		t.Fatalf("got %d bytes", len(report))
+	}
+}
+
+func TestASecretAtTheCutIsNotLeftInPart(t *testing.T) {
+	run := &Run{Final: strings.Repeat("a", maxFinalMessage-10) + signInToken}
+	if report := run.report("", 0, nil, NewRedactor(signInToken)); strings.Contains(report, signInToken[:5]) {
+		t.Fatalf("the report ends with %q", report[len(report)-60:])
+	}
+}
+
+func TestCopiesOfAKilledRunAreRemoved(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+	left := time.Now().Add(-2 * abandonedAfter)
+	for name, changed := range map[string]time.Time{
+		scratchName + "killed": left, scratchName + "at-work": time.Now(), "other": left,
+	} {
+		folder := filepath.Join(os.TempDir(), name)
+		if err := errors.Join(os.Mkdir(folder, 0o700),
+			os.WriteFile(filepath.Join(folder, "record.1"), nil, 0o600),
+			os.Chtimes(folder, changed, changed)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(t, newMemoryStore(), claudeRun(t))
+	entries, err := os.ReadDir(os.TempDir())
+	if err != nil || len(entries) != 2 || entries[0].Name() != "other" || entries[1].Name() != scratchName+"at-work" {
+		t.Fatalf("left %v and %v", entries, err)
+	}
+}
+
+func TestACopyThatTakesTooLongIsNamedInTheReport(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	var notice bytes.Buffer
+	files, transcript, problems := prepareRecord(ctx, claudeRun(t), day, "030405", t.TempDir(), NewRedactor(), &notice)
+	if len(files) != 0 || transcript != "" || !slices.Contains(problems, "The run's transcript could not be read.") ||
+		!strings.Contains(notice.String(), context.Canceled.Error()) {
+		t.Fatalf("got %v, %q, %q and the notice %q", files, transcript, problems, notice.String())
 	}
 }

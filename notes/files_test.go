@@ -71,8 +71,11 @@ func listing(entries ...string) string {
 	return `<?xml version="1.0"?><D:multistatus xmlns:D="DAV:">` + strings.Join(entries, "") + `</D:multistatus>`
 }
 
+// entry is a file with this size, or a folder.
 func entry(path, size string) string {
-	if size != "" {
+	if strings.HasSuffix(path, "/") {
+		size = "<D:resourcetype><D:collection/></D:resourcetype>"
+	} else if size != "" {
 		size = "<D:getcontentlength>" + size + "</D:getcontentlength>"
 	}
 	return "<D:response><D:href>" + path + "</D:href><D:propstat><D:prop>" + size + "</D:prop></D:propstat></D:response>"
@@ -102,6 +105,7 @@ func TestAnUnreadableListingIsAnError(t *testing.T) {
 		"cut off":         {http.StatusMultiStatus, listing(entry("/runs/", ""))[:80]},
 		"another folder":  {http.StatusMultiStatus, listing(entry("/runs/", ""), entry("/memory/a", "1"))},
 		"a negative size": {http.StatusMultiStatus, listing(entry("/runs/", ""), entry("/runs/a", "-1"))},
+		"no size":         {http.StatusMultiStatus, listing(entry("/runs/", ""), entry("/runs/a", ""))},
 		"a worded size":   {http.StatusMultiStatus, listing(entry("/runs/", ""), entry("/runs/a", "much"))},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -189,7 +189,7 @@ func codexRollout(sessions, thread string) (string, []string) {
 
 // report is the run's report: what the harness knows of the run, then the
 // run's last message.
-func (r *Run) report(transcript string, subagents int, problems []string) string {
+func (r *Run) report(transcript string, subagents int, problems []string, secrets Redactor) string {
 	var text strings.Builder
 	line := func(format string, values ...any) { _, _ = fmt.Fprintf(&text, "- "+format+"\n", values...) }
 	_, _ = fmt.Fprintf(&text, "# %s %s\n\n", r.Title, r.Started.Format("2006-01-02 15:04:05Z"))
@@ -216,7 +216,8 @@ func (r *Run) report(transcript string, subagents int, problems []string) string
 		}
 	}
 	text.WriteString("\n## Final message\n\n")
-	final := strings.TrimSpace(r.Final)
+	// Before the cut, or it could leave the first part of a secret that nothing recognizes.
+	final := secrets.Text(strings.TrimSpace(r.Final))
 	if final == "" {
 		final = "(none)"
 	}

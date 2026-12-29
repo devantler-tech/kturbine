@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -39,7 +40,15 @@ var recordBudget int64 = 768 << 20
 const (
 	recordTime        = 2 * time.Minute
 	stoppedRecordTime = 5 * time.Second
+	// The transcripts are copied within this part of it, so the rest is left to save them and to
+	// report what was not copied.
+	copyTime = recordTime / 2
+	// Copies this old belong to a run that was killed while it saved its record.
+	abandonedAfter = time.Hour
 )
+
+// scratchName begins the name of the folder with a run's copies.
+const scratchName = "run-record."
 
 // unsavedTranscript stands in the report a failed turn saves before its transcript.
 const unsavedTranscript = "The run ended before its transcript was saved."
@@ -86,7 +95,8 @@ func saveRecord(ctx context.Context, store Store, run *Run, notice io.Writer) er
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), budget)
 	defer cancel()
-	scratch, err := os.MkdirTemp("", "run-record.")
+	removeAbandoned(time.Now())
+	scratch, err := os.MkdirTemp("", scratchName)
 	if err != nil {
 		return err
 	}
@@ -102,7 +112,7 @@ func saveRecord(ctx context.Context, store Store, run *Run, notice io.Writer) er
 	}
 
 	report := func(transcript string, subagents int, problems []string) error {
-		text := secrets.Text(run.report(transcript, subagents, problems))
+		text := secrets.Text(run.report(transcript, subagents, problems, secrets))
 		return store.Write(ctx, folder+"report-"+stamp+".md", strings.NewReader(text), "text/markdown")
 	}
 	if run.Failed && !reportOnly {
@@ -118,7 +128,7 @@ func saveRecord(ctx context.Context, store Store, run *Run, notice io.Writer) er
 	if reportOnly {
 		problems = append(problems, "The run was told to stop, so it saved this report and no transcript.")
 	} else {
-		files, transcript, problems = prepareRecord(run, folder, stamp, scratch, secrets, notice)
+		files, transcript, problems = prepareRecord(ctx, run, folder, stamp, scratch, secrets, notice)
 		if problem := roomFor(ctx, store, run.Started, files, notice); problem != "" {
 			files, transcript, problems = nil, "", append(problems, problem)
 		}
@@ -131,6 +141,23 @@ func saveRecord(ctx context.Context, store Store, run *Run, notice io.Writer) er
 		return fmt.Errorf("save the report: %w", err)
 	}
 	return nil
+}
+
+// removeAbandoned removes the copies of runs that were killed before they could remove them. What
+// it can't remove stays for the next run.
+func removeAbandoned(now time.Time) {
+	entries, err := os.ReadDir(os.TempDir())
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), scratchName) {
+			continue
+		}
+		if info, err := entry.Info(); err == nil && now.Sub(info.ModTime()) > abandonedAfter {
+			_ = os.RemoveAll(filepath.Join(os.TempDir(), entry.Name()))
+		}
+	}
 }
 
 // upload saves the transcripts and counts the subagents' among them.
@@ -163,12 +190,14 @@ func uploadFile(ctx context.Context, store Store, file recordFile) error {
 
 // prepareRecord makes the redacted, compressed copies of the run's
 // transcripts in scratch. It names the main transcript's file, and what it
-// could not prepare goes into the report.
-func prepareRecord(run *Run, folder, stamp, scratch string, secrets Redactor, notice io.Writer) (files []recordFile, transcript string, problems []string) {
+// could not prepare within copyTime goes into the report.
+func prepareRecord(ctx context.Context, run *Run, folder, stamp, scratch string, secrets Redactor, notice io.Writer) (files []recordFile, transcript string, problems []string) {
+	ctx, cancel := context.WithTimeout(ctx, copyTime)
+	defer cancel()
 	main, subagents, problems := run.locate()
 	if main != "" {
 		name := "transcript-" + stamp + ".jsonl.gz"
-		if file, err := compress(main, folder+name, scratch, secrets); err != nil {
+		if file, err := compress(ctx, main, folder+name, scratch, secrets); err != nil {
 			_, _ = fmt.Fprintf(notice, "the transcript was not copied: %v\n", err)
 			problems = append(problems, "The run's transcript could not be read.")
 		} else {
@@ -177,7 +206,7 @@ func prepareRecord(run *Run, folder, stamp, scratch string, secrets Redactor, no
 	}
 	for _, subagent := range subagents {
 		target := folder + "transcript-" + stamp + "/" + subagent.name + ".gz"
-		file, err := compress(subagent.path, target, scratch, secrets)
+		file, err := compress(ctx, subagent.path, target, scratch, secrets)
 		if err != nil {
 			_, _ = fmt.Fprintf(notice, "a subagent transcript was not copied: %v\n", err)
 			problems = append(problems, "A subagent transcript could not be read.")
@@ -188,14 +217,27 @@ func prepareRecord(run *Run, folder, stamp, scratch string, secrets Redactor, no
 	return files, transcript, problems
 }
 
+// untilWriter stops a copy when its context ends.
+type untilWriter struct {
+	ctx context.Context
+	out io.Writer
+}
+
+func (w untilWriter) Write(data []byte) (int, error) {
+	if err := w.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return w.out.Write(data)
+}
+
 // compress writes a redacted, gzipped copy of source into scratch.
-func compress(source, target, scratch string, secrets Redactor) (recordFile, error) {
+func compress(ctx context.Context, source, target, scratch string, secrets Redactor) (recordFile, error) {
 	file, err := os.CreateTemp(scratch, "record.")
 	if err != nil {
 		return recordFile{}, err
 	}
 	zipped := gzip.NewWriter(file)
-	copyErr := secrets.Copy(source, zipped)
+	copyErr := secrets.Copy(source, untilWriter{ctx, zipped})
 	err = errors.Join(copyErr, zipped.Close())
 	info, statErr := file.Stat()
 	err = errors.Join(err, statErr, file.Close())

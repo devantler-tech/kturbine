@@ -55,8 +55,9 @@ func (s *Store) Sizes(ctx context.Context, folder string) (map[string]int64, err
 	}
 	var listing struct {
 		Responses []struct {
-			Href   string `xml:"href"`
-			Length string `xml:"propstat>prop>getcontentlength"`
+			Href       string     `xml:"href"`
+			Length     string     `xml:"propstat>prop>getcontentlength"`
+			Collection []struct{} `xml:"propstat>prop>resourcetype>collection"`
 		} `xml:"response"`
 	}
 	decodeErr := xml.NewDecoder(io.LimitReader(response.Body, 64<<20)).Decode(&listing)
@@ -78,7 +79,7 @@ func (s *Store) Sizes(ctx context.Context, folder string) (map[string]int64, err
 			return nil, fmt.Errorf("the listing of %s names %s", folder, location.Path)
 		}
 		var size int64
-		if entry.Length != "" {
+		if entry.Length != "" || len(entry.Collection) == 0 {
 			if size, err = strconv.ParseInt(entry.Length, 10, 64); err != nil || size < 0 {
 				return nil, fmt.Errorf("the listing of %s gives %s a size of %q", folder, location.Path, entry.Length)
 			}
