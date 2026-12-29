@@ -232,8 +232,9 @@ options do. Until it has, no option is switched automatically. The remaining ste
 
 The first [audit fixtures](../draft/testdata/repair-audit.json) replay confirmed fixes from
 [devantler-tech/monorepo#4838](https://github.com/devantler-tech/monorepo/issues/4838#issuecomment-8146621158).
-The tests also move each repair outside the seven-day window to check that it leaves the original verdict alone. Bug reports and
-the independently checked good cases still need fixtures of their own.
+The tests also move each repair outside the seven-day window to check that it leaves the original verdict alone.
+The [kept fixtures](../draft/testdata/kept-audit.json) replay two changes checked against their public histories
+at seven and thirty days. Confirmed regressions reported through Bug issues still need fixtures.
 
 **When the measure fails.** Few failures, or none, are no reason to skip the second look: the accepted results decide. If the
 second look finds more than 2 wrong verdicts among the 10 accepted results, if it is missing, or if it is older than 60 results,
