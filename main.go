@@ -144,6 +144,7 @@ func command(ctx context.Context, args []string, out io.Writer, plans map[string
 	create := flags.Bool("create", false, "make a new, empty state directory and end")
 	taskPath := flags.String("task", "", "the task, as JSON; without it only the last start is finished")
 	judge := flags.Bool("judge", false, "look up on GitHub what became of the drafts, record it, and end")
+	judgePreview := flags.Bool("judge-preview", false, "compare the two judge rules on due drafts without recording verdicts")
 	report := flags.Bool("report", false, "print what an accepted result costs with each option, and end")
 	repeatPath := flags.String("repeat", "", "try the merged changes in this list again with every option, as JSON; it opens no drafts")
 	open := flags.Bool("draft", false, "open a draft pull request; without it the finished change is only shown")
@@ -152,6 +153,9 @@ func command(ctx context.Context, args []string, out io.Writer, plans map[string
 	}
 	if flags.NArg() > 0 {
 		return fmt.Errorf("unexpected argument %q", flags.Arg(0))
+	}
+	if *judgePreview && (*judge || *report || *taskPath != "" || *repeatPath != "" || *open || *create || *addLane != "") {
+		return errors.New("-judge-preview goes alone")
 	}
 	var c config
 	if err := read(*path, &c); err != nil {
@@ -168,6 +172,9 @@ func command(ctx context.Context, args []string, out io.Writer, plans map[string
 			return fmt.Errorf("there is no lane %q in the settings", *addLane)
 		}
 		return budget.Create(c.path("runs-" + *addLane))
+	}
+	if *judgePreview {
+		return c.previewJudge(ctx, out, time.Now())
 	}
 	if *judge || *report {
 		if *taskPath != "" || *repeatPath != "" && !*report || *open || *judge && *report {
@@ -450,6 +457,30 @@ func (c *config) judge(ctx context.Context, out io.Writer, now func() time.Time)
 			return errors.Join(err, failed)
 		}
 		if _, failed := fmt.Fprintln(out, d.Pull, fate); failed != nil {
+			return errors.Join(err, failed)
+		}
+	}
+	return err
+}
+
+func (c *config) previewJudge(ctx context.Context, out io.Writer, now time.Time) (err error) {
+	book, err := records.Read(c.path("records"))
+	if err != nil {
+		return err
+	}
+	github := c.hub()
+	for _, d := range book.Waiting() {
+		fates, unread := github.CompareFate(ctx, d, now)
+		if unread != nil {
+			err = errors.Join(err, fmt.Errorf("%s: %w", d.Pull, unread))
+			continue
+		}
+		if fates.Current == "" {
+			continue
+		}
+		_, failed := fmt.Fprintf(out, "%s rule %d %s, rule %d %s\n", d.Pull,
+			draft.FateRuleVersion, fates.Current, draft.PreviewFateRuleVersion, fates.Preview)
+		if failed != nil {
 			return errors.Join(err, failed)
 		}
 	}

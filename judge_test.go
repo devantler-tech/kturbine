@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 )
@@ -39,7 +40,17 @@ func TestWhatBecameOfTheDrafts(t *testing.T) {
 		lines += `{"run":{"task":"o/r#` + n + `7","outcome":"accepted","pull":"o/r#1` + n + `"}}` + "\n"
 	}
 	lines = strings.ReplaceAll(lines, "#07", "#7")
-	b.file(t, "state/records", lines)
+	recordsPath := b.file(t, "state/records", lines)
+
+	preview, err := b.start(t, "-judge-preview")
+	const expectedError = "o/r#10: GitHub: not now"
+	if preview != "o/r#12 rule 1 kept, rule 2 kept\n" || err == nil || !strings.Contains(err.Error(), expectedError) {
+		t.Fatalf("preview: %q, %v", preview, err)
+	}
+	if got, err := os.ReadFile(recordsPath); err != nil || string(got) != lines || asked != 3 {
+		t.Fatalf("preview must only read: asked %d times, records %q", asked, got)
+	}
+	asked = 0
 
 	for round, want := range []string{"o/r#12 kept\n", "o/r#12 kept\n", ""} { // after 7 days, after 30, and no more
 		out, err := b.start(t, "-judge")
