@@ -242,3 +242,40 @@ func TestTheSocketOfAKilledRunIsRemovedAndNoOther(t *testing.T) {
 		t.Errorf("a run that is still going lost its socket: %q, %v", answer.String(), err)
 	}
 }
+
+func TestAHookThatNeverFinishesItsQuestionEndsWithTheRun(t *testing.T) {
+	r, end, err := Open(t.Context(), rules(2, sevenReady))
+	if err != nil {
+		t.Fatal(err)
+	}
+	connection, err := net.Dial("unix", r.Socket())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = connection.Close() }()
+	if _, err := io.WriteString(connection, `{"session_id":`); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(100 * time.Millisecond) // Until the run reads it.
+	begun := time.Now()
+	end()
+	if time.Since(begun) > 5*time.Second {
+		t.Fatal("the hook held up the end of the run")
+	}
+}
+
+func TestARunThatMustEndMeanwhileIsNotSentBack(t *testing.T) {
+	for want, change := range map[string]func(*Run){
+		"too little of its time":     func(r *Run) { r.rules.Until = time.Now().Add(-time.Second) },
+		"its plan is nearly used up": func(r *Run) { r.rules.Hold = func(time.Time) string { return "its plan is nearly used up" } },
+	} {
+		r := &Run{rules: rules(3, "")}
+		r.rules.Ready = func(context.Context) (int, error) {
+			r.Guard(func() { change(r) })
+			return 7, nil
+		}
+		if told := r.decide(t.Context(), question{Session: "s"}, time.Now()); told != "" || !strings.Contains(r.why, want) {
+			t.Errorf("told %q, because %q", told, r.why)
+		}
+	}
+}

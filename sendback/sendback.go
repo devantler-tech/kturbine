@@ -137,6 +137,8 @@ func clearKilled() {
 
 func (r *Run) serve(ctx context.Context, connection net.Conn) {
 	defer func() { _ = connection.Close() }()
+	// A hook that never finishes its question must not hold up the end of the run.
+	defer context.AfterFunc(ctx, func() { _ = connection.Close() })()
 	_ = connection.SetDeadline(time.Now().Add(readyTime + 10*time.Second))
 	// Linux takes the answer back when a connection is closed with a part of the
 	// question unread, so all of it is read first.
@@ -155,10 +157,15 @@ func (r *Run) decide(ctx context.Context, asked question, now time.Time) string 
 	if !r.concerns(asked) {
 		return ""
 	}
+	begun := time.Now()
 	why := r.mustEnd(now)
 	ready := 0
 	if why == "" {
 		ready, why = r.count(ctx)
+	}
+	if why == "" {
+		// Counting takes a while, and the run's time or its plan can end meanwhile.
+		why = r.mustEnd(now.Add(time.Since(begun)))
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
