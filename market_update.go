@@ -84,13 +84,14 @@ func readMarketDay(ctx context.Context, address, path string) (marketReport, map
 			return report, last, err
 		}
 	}
-	if err := writeMarketCatalog(path, today); err != nil {
+	savedAt, err := writeMarketCatalog(path, today)
+	if err != nil {
 		return report, last, err
 	}
 	if last != nil {
 		report.Changes = changes
 	}
-	report.ReadOn, report.Models = time.Now().UTC().Format(time.RFC3339), len(today)
+	report.ReadOn, report.Models = savedAt.UTC().Format(time.RFC3339), len(today)
 	return report, today, nil
 }
 
@@ -159,18 +160,20 @@ func lockMarketFolder(path string) (*os.File, error) {
 // same, so a killed run never leaves more than this one file.
 func unsavedMarketCatalog(path string) string { return path + ".new" }
 
-// writeMarketCatalog replaces the file in one step, so a stop in between leaves the last good list.
-func writeMarketCatalog(path string, catalog map[marketModelID]marketModel) error {
+// writeMarketCatalog replaces the file in one step and returns the saved file's modification time.
+func writeMarketCatalog(path string, catalog map[marketModelID]marketModel) (time.Time, error) {
 	models := slices.SortedFunc(maps.Values(catalog), func(a, b marketModel) int {
 		return compareMarketModelIDs(a.marketModelID, b.marketModelID)
 	})
 	file, err := os.OpenFile(unsavedMarketCatalog(path), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
-		return err
+		return time.Time{}, err
 	}
 	defer func() { _ = os.Remove(file.Name()) }()
-	if err := errors.Join(json.NewEncoder(file).Encode(models), file.Sync(), file.Close()); err != nil {
-		return err
+	writeError := errors.Join(json.NewEncoder(file).Encode(models), file.Sync())
+	info, statError := file.Stat()
+	if err := errors.Join(writeError, statError, file.Close()); err != nil {
+		return time.Time{}, err
 	}
-	return os.Rename(file.Name(), path)
+	return info.ModTime(), os.Rename(file.Name(), path)
 }
