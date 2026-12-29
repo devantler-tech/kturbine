@@ -46,27 +46,39 @@ func updateMarket(ctx context.Context, address string, args []string, out io.Wri
 		return err
 	}
 	defer func() { _ = folder.Close() }()
-	report, catalog, problem := readMarketDay(ctx, address, args[1])
-	if len(catalog) == 0 {
-		return problem
+	// A run that was killed while saving can leave one unfinished list.
+	unsaved := unsavedMarketCatalog(args[1])
+	if info, err := os.Lstat(unsaved); err == nil && info.Mode().IsRegular() {
+		settings, err := os.Stat(args[0])
+		if err != nil {
+			return err
+		}
+		if os.SameFile(info, settings) {
+			return fmt.Errorf("%q is reserved for catalog updates. Choose another location for the rules", unsaved)
+		}
+		if err := os.Remove(unsaved); err != nil {
+			return err
+		}
 	}
+	report, last, problem := readMarketDay(ctx, address, args[1], rules)
 	if problem != nil {
+		if len(last) == 0 {
+			return problem
+		}
 		report.Problem = problem.Error()
+		report.marketChoice, err = rules.choose(last)
 	}
-	report.marketChoice, err = rules.choose(catalog)
 	return errors.Join(problem, err, json.NewEncoder(out).Encode(report))
 }
 
-// readMarketDay returns the list to use: today's when it is good, and otherwise the last good one with the error.
-func readMarketDay(ctx context.Context, address, path string) (marketReport, map[marketModelID]marketModel, error) {
+// readMarketDay returns today's report or, on failure, the last good list and its date.
+func readMarketDay(ctx context.Context, address, path string, rules marketRules) (marketReport, map[marketModelID]marketModel, error) {
 	report := marketReport{Changes: []marketChange{}}
-	// A run that was killed while it saved leaves this file.
-	_ = os.Remove(unsavedMarketCatalog(path))
 	last, err := readMarketCatalog(path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 	case err != nil:
-		return report, nil, fmt.Errorf("the last good list: %w", err)
+		return report, nil, fmt.Errorf("the last saved catalog needs attention: %w", err)
 	default:
 		info, err := os.Stat(path)
 		if err != nil {
@@ -76,7 +88,7 @@ func readMarketDay(ctx context.Context, address, path string) (marketReport, map
 	}
 	today, err := fetchMarketCatalog(ctx, address)
 	if err != nil {
-		return report, last, err
+		return report, last, fmt.Errorf("cannot read the models.dev catalog. Check the source and connection, then retry: %w", err)
 	}
 	changes := compareMarketCatalogs(last, today)
 	if last != nil {
@@ -84,15 +96,24 @@ func readMarketDay(ctx context.Context, address, path string) (marketReport, map
 			return report, last, err
 		}
 	}
-	savedAt, err := writeMarketCatalog(path, today)
+	// A small change can still remove the only model in use.
+	choice, err := rules.choose(today)
 	if err != nil {
 		return report, last, err
+	}
+	if err := ctx.Err(); err != nil {
+		return report, last, err
+	}
+	savedAt, err := writeMarketCatalog(path, today)
+	if err != nil {
+		return report, last, fmt.Errorf("cannot save catalog %q. Check the directory and write permissions: %w", path, err)
 	}
 	if last != nil {
 		report.Changes = changes
 	}
 	report.ReadOn, report.Models = savedAt.UTC().Format(time.RFC3339), len(today)
-	return report, today, nil
+	report.marketChoice = choice
+	return report, nil, nil
 }
 
 func fetchMarketCatalog(ctx context.Context, address string) (map[marketModelID]marketModel, error) {
@@ -148,7 +169,7 @@ func checkMarketJump(last map[marketModelID]marketModel, changes []marketChange)
 func lockMarketFolder(path string) (*os.File, error) {
 	folder, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("choose an existing writable directory for the catalog: %w", err)
 	}
 	if err := syscall.Flock(int(folder.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		return nil, errors.Join(fmt.Errorf("another run may be using %s: %w", path, err), folder.Close())

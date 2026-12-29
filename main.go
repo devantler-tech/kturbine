@@ -3,8 +3,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"flag"
 	"fmt"
@@ -126,6 +128,9 @@ func main() {
 }
 
 func command(ctx context.Context, args []string, out io.Writer, plans map[string]checks.Plan) error {
+	if handled, err := commandHelp(args, out); handled {
+		return err
+	}
 	if len(args) > 0 {
 		switch args[0] {
 		case "judge-sample":
@@ -150,38 +155,49 @@ func command(ctx context.Context, args []string, out io.Writer, plans map[string
 	report := flags.Bool("report", false, "print what an accepted result costs with each option, and end")
 	repeatPath := flags.String("repeat", "", "try the merged changes in this list again with every option, as JSON; it opens no drafts")
 	open := flags.Bool("draft", false, "open a draft pull request; without it the finished change is only shown")
+	flags.SetOutput(io.Discard)
+	if len(args) == 1 && args[0] == "help" {
+		return engineHelp(flags, out)
+	}
 	if err := flags.Parse(args); err != nil {
-		return err
+		if errors.Is(err, flag.ErrHelp) {
+			return engineHelp(flags, out)
+		}
+		return fmt.Errorf("%w. Run kturbine -h", err)
 	}
 	if flags.NArg() > 0 {
-		return fmt.Errorf("unexpected argument %q", flags.Arg(0))
+		return fmt.Errorf("unexpected argument %q. Run kturbine -h", flags.Arg(0))
 	}
-	if *judgePreview && (*judge || *report || *taskPath != "" || *repeatPath != "" || *open || *create || *addLane != "") {
-		return errors.New("-judge-preview goes alone")
+	if err := checkActions(flags); err != nil {
+		return err
+	}
+	if *path == "" {
+		return errors.New("engine commands require -config settings.json. Run kturbine -h for offline commands")
 	}
 	var c config
 	if err := read(*path, &c); err != nil {
 		return fmt.Errorf("settings: %w", err)
 	}
 	if err := c.check(); err != nil {
-		return fmt.Errorf("settings: %w", err)
+		return fmt.Errorf("check the settings in %q: %w", *path, err)
 	}
 	if *create {
-		return c.create()
+		return c.create(ctx)
 	}
 	if *addLane != "" {
 		if _, exists := c.Lanes[*addLane]; !exists {
-			return fmt.Errorf("there is no lane %q in the settings", *addLane)
+			return fmt.Errorf("there is no lane %q in the settings. Add the lane to the settings first", *addLane)
 		}
-		return budget.Create(c.path("runs-" + *addLane))
+		err := budget.Create(c.path("runs-" + *addLane))
+		if errors.Is(err, os.ErrExist) {
+			return fmt.Errorf("lane %q already has a ledger. Check the settings and run without -add-lane", *addLane)
+		}
+		return err
 	}
 	if *judgePreview {
 		return c.previewJudge(ctx, out, time.Now())
 	}
 	if *judge || *report {
-		if *taskPath != "" || *repeatPath != "" && !*report || *open || *judge && *report {
-			return errors.New("-judge goes alone, and -report alone or with -repeat")
-		}
 		if *repeatPath != "" {
 			tasks, err := c.repeats(*repeatPath)
 			if err != nil {
@@ -190,14 +206,15 @@ func command(ctx context.Context, args []string, out io.Writer, plans map[string
 			return c.compare(out, tasks)
 		}
 		if *report {
-			return c.report(out)
+			err := c.report(out)
+			if errors.Is(err, os.ErrNotExist) {
+				return fmt.Errorf("no run records yet. Check the state directory and previous runs: %w", err)
+			}
+			return err
 		}
 		return c.judge(ctx, out, time.Now)
 	}
 	if *repeatPath != "" {
-		if *taskPath != "" || *open {
-			return errors.New("-repeat goes without -task and -draft")
-		}
 		tasks, err := c.repeats(*repeatPath)
 		if err != nil {
 			return fmt.Errorf("repeat: %w", err)
@@ -213,7 +230,7 @@ func command(ctx context.Context, args []string, out io.Writer, plans map[string
 		// Asked before an agent starts, not after its work.
 		repo, _, _ := strings.Cut(task.ID, "#")
 		if _, exists := plans[repo]; !exists {
-			return fmt.Errorf("task: there are no checks for %q", repo)
+			return fmt.Errorf("task: there are no checks for %q. Use a repository with a reviewed check plan", repo)
 		}
 		if _, exists := c.Workflows[task.Type]; !exists {
 			return fmt.Errorf("task: there is no workflow for type %q", task.Type)
@@ -244,16 +261,30 @@ func usable(prompt string) error {
 func read(path string, into any) error {
 	file, err := os.Open(path)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w. Check the file path and read permissions", err)
 	}
 	defer func() { _ = file.Close() }()
-	decoder := json.NewDecoder(file)
-	decoder.DisallowUnknownFields() // a misspelt limit would otherwise be no limit
-	if err := decoder.Decode(into); err != nil {
-		return err
+
+	// jsontext rejects repeated object names, including escaped spellings.
+	// Keep the existing field and number decoding for saved files.
+	input := jsontext.NewDecoder(file)
+	raw, err := input.ReadValue()
+	if errors.Is(err, io.EOF) {
+		return fmt.Errorf("%q is empty. Supply one JSON value", path)
 	}
-	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
-		return errors.New("there is more than one value in the file")
+	if err != nil {
+		return fmt.Errorf("check the JSON in %q: %w", path, err)
+	}
+	if _, isConfig := into.(*config); isConfig && raw.Kind() != '{' {
+		return fmt.Errorf("use a JSON object for the settings in %q", path)
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(into); err != nil {
+		return fmt.Errorf("check the JSON in %q: %w", path, err)
+	}
+	if _, err := input.ReadToken(); !errors.Is(err, io.EOF) {
+		return fmt.Errorf("%q has more than one JSON value or trailing data. Keep one value", path)
 	}
 	return nil
 }
@@ -263,13 +294,13 @@ var size = regexp.MustCompile(`^[1-9][0-9]*[mMgG]$`)
 var decimal = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?$`)
 
 func (c *config) check() error {
-	for name, value := range map[string]string{
-		"state": c.State, "stop": c.Stop, "kagent.url": c.Kagent.URL, "github.api": c.GitHub.API,
-		"github.clone": c.GitHub.Clone, "github.tokenFile": c.GitHub.TokenFile, "scripts.claim": c.Scripts.Claim,
-		"scripts.text": c.Scripts.Text, "checks.memory": c.Checks.Memory, "checks.cpus": c.Checks.CPUs,
+	for _, setting := range []struct{ name, value string }{
+		{"state", c.State}, {"stop", c.Stop}, {"kagent.url", c.Kagent.URL}, {"github.api", c.GitHub.API},
+		{"github.clone", c.GitHub.Clone}, {"github.tokenFile", c.GitHub.TokenFile}, {"scripts.claim", c.Scripts.Claim},
+		{"scripts.text", c.Scripts.Text}, {"checks.memory", c.Checks.Memory}, {"checks.cpus", c.Checks.CPUs},
 	} {
-		if value == "" {
-			return fmt.Errorf("%s is missing", name)
+		if strings.TrimSpace(setting.value) == "" {
+			return fmt.Errorf("%s is missing", setting.name)
 		}
 	}
 	// From another directory a relative stop switch would be another file.
@@ -358,6 +389,9 @@ func (c *config) choice(choice cascade.Choice) error {
 // options checks what every option needs, for real work and for repeats.
 func (c *config) options(options []cascade.Workflow) error {
 	for i, flow := range options {
+		if len(flow.Steps) > 2 {
+			return fmt.Errorf("option %q needs one or two steps", flow.Name)
+		}
 		if flow.Name == "" || len(flow.Steps) == 0 {
 			return errors.New("an option needs a name and its steps")
 		}
@@ -402,27 +436,6 @@ func (c *config) paid() map[string]meter.Lane {
 }
 
 func (c *config) path(name string) string { return filepath.Join(c.State, name) }
-
-// create is a step of its own, so lost state is noticed and never counted as "nothing used yet".
-func (c *config) create() error {
-	if err := os.Mkdir(c.State, 0o700); err != nil {
-		return err
-	}
-	for _, name := range []string{"claims", "notes", "work"} {
-		if err := os.Mkdir(c.path(name), 0o700); err != nil {
-			return err
-		}
-	}
-	if err := budget.Create(c.path("money")); err != nil {
-		return err
-	}
-	for name := range c.Lanes {
-		if err := budget.Create(c.path("runs-" + name)); err != nil {
-			return err
-		}
-	}
-	return nil
-}
 
 func (c *config) token(context.Context) (string, error) {
 	raw, err := os.ReadFile(c.GitHub.TokenFile)

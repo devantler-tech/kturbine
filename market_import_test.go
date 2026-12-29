@@ -204,3 +204,29 @@ func TestOpenRouterImportRefusesInvalidSnapshot(t *testing.T) {
 		})
 	}
 }
+
+func TestMarketImportNamesBrokenSnapshot(t *testing.T) {
+	for _, source := range []string{"models.dev", "openrouter"} {
+		path := writeMarketFixture(t, t.TempDir(), "incomplete.json", "{")
+		var out bytes.Buffer
+		err := importMarketCatalog([]string{source, path}, &out)
+		if err == nil || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), source) || out.Len() != 0 {
+			t.Errorf("the error should identify the incomplete %s file: %v", source, err)
+		}
+	}
+}
+
+func TestMarketImportEndsAtTheNextPrompt(t *testing.T) {
+	path := writeMarketFixture(t, t.TempDir(), "list.json", `{"a":{"id":"a","models":{"m":{"id":"m"}}}}`)
+	var out bytes.Buffer
+	if err := importMarketCatalog([]string{"models.dev", path}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(out.String(), "\n") || !json.Valid(out.Bytes()) {
+		t.Fatal("the next shell prompt would share the JSON output line")
+	}
+	if err := importMarketCatalog([]string{"openrouter", path + ".missing"}, &out); err == nil ||
+		!strings.Contains(err.Error(), "Check") || !strings.Contains(err.Error(), path+".missing") {
+		t.Errorf("missing file needs an action and a path, got %v", err)
+	}
+}

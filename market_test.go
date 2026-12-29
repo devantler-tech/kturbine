@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -94,4 +95,47 @@ func writeMarketFixture(t *testing.T, dir, name, contents string) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+func TestMarketChangesTrackIdentityAndIgnoreTierOrder(t *testing.T) {
+	dir := t.TempDir()
+	const lower = `{"aboveTokens":100,"prices":{"input":1}}`
+	const higher = `{"aboveTokens":200,"prices":{"input":2}}`
+	catalog := func(name, canonical, first, second string) string {
+		return writeMarketFixture(t, dir, name, `[{"provider":"a","model":"m","canonicalModelId":"`+
+			canonical+`","longPrices":[`+first+","+second+`]}]`)
+	}
+	before := catalog("before", "maker/one", lower, higher)
+	after := catalog("after", "maker/two", higher, lower)
+	var out bytes.Buffer
+	if err := reportMarketChanges([]string{before, after}, &out); err != nil {
+		t.Fatal(err)
+	}
+	var changes []marketChange
+	if err := json.Unmarshal(out.Bytes(), &changes); err != nil {
+		t.Fatal(err)
+	}
+	if len(changes) != 1 || !slices.Equal(changes[0].Changes, []string{"canonicalModelId"}) {
+		t.Error("only the underlying model changed")
+	}
+}
+
+func TestMarketChangesRejectDuplicateThreshold(t *testing.T) {
+	dir := t.TempDir()
+	path := writeMarketFixture(t, dir, "catalog.json", `[{"provider":"a","model":"m","longPrices":[
+		{"aboveTokens":100,"prices":{"input":1}},{"aboveTokens":100,"prices":{"input":2}}]}]`)
+	if _, err := readMarketCatalog(path); err == nil {
+		t.Error("the selected price would depend on the order of the two tiers")
+	}
+}
+
+func TestMarketChangesNameTheInvalidCatalog(t *testing.T) {
+	dir := t.TempDir()
+	before := writeMarketFixture(t, dir, "before.json", `[{"provider":"a","model":"m"}]`)
+	after := writeMarketFixture(t, dir, "empty.json", `[]`)
+	var out bytes.Buffer
+	err := reportMarketChanges([]string{before, after}, &out)
+	if err == nil || !strings.Contains(err.Error(), after) || out.Len() != 0 {
+		t.Errorf("expected a message identifying the empty catalog: %v", err)
+	}
 }

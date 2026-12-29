@@ -2,6 +2,7 @@ package checks
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -225,5 +226,53 @@ func TestCleanRemovesOldContainers(t *testing.T) {
 			t.Fatalf("removed %q", raw)
 		}
 		_ = os.Remove(filepath.Join(dir, "removed"))
+	}
+}
+
+// Docker can finish creating a container after the client waiting for it is killed.
+func TestCancelDuringContainerCreation(t *testing.T) {
+	dir := t.TempDir()
+	docker := filepath.Join(dir, "docker")
+	const delayed = `#!/bin/sh
+cd "$(dirname "$0")" || exit 1
+case "$1" in
+create) echo "$3" > requested; while [ ! -e created ]; do sleep 0.01; done ;;
+rm) test -e created || { echo "No such container"; exit 1; }
+    echo "$3" > removed ;;
+*) echo "$1" > unexpected; exit 1 ;;
+esac
+`
+	if err := os.WriteFile(docker, []byte(delayed), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	finished := make(chan error, 1)
+	go func() {
+		gate := &Gate{Docker: docker}
+		_, end, err := gate.container(ctx, Plan{}, nil, "")
+		finished <- errors.Join(err, end())
+	}()
+	read := func(name string) string {
+		b, _ := os.ReadFile(filepath.Join(dir, name))
+		return string(b)
+	}
+	started := time.Now()
+	for read("requested") == "" {
+		if time.Since(started) > 5*time.Second {
+			t.Fatal("Docker did not receive the create request")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+	// The daemon makes the name visible only after cancellation.
+	time.Sleep(100 * time.Millisecond)
+	if err := os.WriteFile(filepath.Join(dir, "created"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := <-finished
+	if read("removed") != read("requested") || read("unexpected") != "" || !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled create left %q, removed %q, unexpected %q, error %v",
+			read("requested"), read("removed"), read("unexpected"), err)
 	}
 }

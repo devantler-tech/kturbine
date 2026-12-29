@@ -216,6 +216,12 @@ func (g *Gate) dockerTo(ctx context.Context, in io.Reader, to *os.File, args ...
 	cmd := exec.CommandContext(ctx, g.Docker, args...)
 	var out tail
 	cmd.Stdin, cmd.Stdout, cmd.Stderr, cmd.WaitDelay = in, &out, &out, time.Second
+	if len(args) > 0 && args[0] == "create" {
+		// Killing the client does not cancel the daemon's create. Give it
+		// the cleanup interval to finish so rm can see the new container.
+		// The cancelled context still prevents the subsequent start.
+		cmd.Cancel, cmd.WaitDelay = nil, time.Minute
+	}
 	if to != nil {
 		cmd.Stdout = to
 	}

@@ -63,7 +63,11 @@ func readMarketCatalog(path string) (map[marketModelID]marketModel, error) {
 	if err := read(path, &models); err != nil {
 		return nil, err
 	}
-	return indexMarketModels(models)
+	catalog, err := indexMarketModels(models)
+	if err != nil {
+		return nil, fmt.Errorf("check the entries in %q: %w", path, err)
+	}
+	return catalog, nil
 }
 
 func indexMarketModels(models []marketModel) (map[marketModelID]marketModel, error) {
@@ -99,9 +103,14 @@ func checkMarketModel(model marketModel) error {
 	if err := checkMarketPrices(model.Prices); err != nil {
 		return err
 	}
-	for _, long := range model.LongPrices {
+	// A threshold identifies a tier. Its position in the source list has no meaning.
+	slices.SortFunc(model.LongPrices, func(a, b marketLongPrice) int { return cmp.Compare(a.AboveTokens, b.AboveTokens) })
+	for i, long := range model.LongPrices {
 		if long.AboveTokens <= 0 {
 			return errors.New("longPrices need a positive aboveTokens")
+		}
+		if i > 0 && model.LongPrices[i-1].AboveTokens == long.AboveTokens {
+			return fmt.Errorf("longPrices must list aboveTokens %d only once", long.AboveTokens)
 		}
 		if err := checkMarketPrices(long.Prices); err != nil {
 			return err
@@ -149,6 +158,9 @@ func compareMarketCatalogs(before, after map[marketModelID]marketModel) []market
 			continue
 		}
 		var changed []string
+		if previous.CanonicalModelID != current.CanonicalModelID {
+			changed = append(changed, "canonicalModelId")
+		}
 		if !equalMarketPrices(previous.Prices, current.Prices) ||
 			!slices.EqualFunc(previous.LongPrices, current.LongPrices, func(before, after marketLongPrice) bool {
 				return before.AboveTokens == after.AboveTokens && equalMarketPrices(before.Prices, after.Prices)

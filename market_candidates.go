@@ -27,7 +27,7 @@ type marketRules struct {
 	// ContextTokens is the smallest context our tasks fit in. A price for long requests counts when it starts below that.
 	ContextTokens int `json:"contextTokens"`
 	// Tokens is a typical task's use of each kind: input, cached, written and output.
-	Tokens map[string]float64 `json:"tokens"`
+	Tokens map[string]*float64 `json:"tokens"`
 	// PaidAsInput names, for a provider, the kinds that it bills as input and gives no price for: cached or written.
 	PaidAsInput map[string][]string `json:"paidAsInput"`
 	// Saving is the smallest share an option has to be cheaper by, such as 0.2.
@@ -51,7 +51,7 @@ type marketCandidate struct {
 	Needs   []string `json:"needs,omitempty"`
 
 	successor bool
-	share     float64
+	cost      float64
 }
 
 type marketChoice struct {
@@ -88,14 +88,13 @@ func reportMarketCandidates(args []string, out io.Writer) error {
 
 func readMarketRules(path string) (marketRules, error) {
 	var rules marketRules
-	err := read(path, &rules)
-	if err == nil {
-		err = rules.check()
+	if err := read(path, &rules); err != nil {
+		return marketRules{}, fmt.Errorf("rules: %w", err)
 	}
-	if err != nil {
-		err = fmt.Errorf("rules: %w", err)
+	if err := rules.check(); err != nil {
+		return marketRules{}, fmt.Errorf("check the rules in %q: %w", path, err)
 	}
-	return rules, err
+	return rules, nil
 }
 
 func (r marketRules) check() error {
@@ -105,6 +104,18 @@ func (r marketRules) check() error {
 	for _, use := range r.InUse {
 		if !marketName(use.Provider) || !marketName(use.Model) {
 			return errors.New("every model in use needs a provider and a model")
+		}
+		for _, level := range use.Levels {
+			if !marketName(level) {
+				return fmt.Errorf("give each level in use for %q a nonempty name without surrounding spaces", use.name())
+			}
+		}
+	}
+	for _, names := range [][]string{r.Plans, r.Reviewed} {
+		for _, provider := range names {
+			if !marketName(provider) {
+				return errors.New("use nonempty provider names without surrounding spaces in plans and reviewed")
+			}
 		}
 	}
 	for _, id := range r.Avoid {
@@ -129,11 +140,11 @@ func (r marketRules) check() error {
 		}
 	}
 	for _, kind := range []string{"input", "cached", "written", "output"} {
-		if tokens, named := r.Tokens[kind]; !named || tokens < 0 {
+		if tokens := r.Tokens[kind]; tokens == nil || *tokens < 0 {
 			return fmt.Errorf("tokens needs a number for %q", kind)
 		}
 	}
-	if len(r.Tokens) != 4 || r.Tokens["input"] == 0 || r.Tokens["output"] == 0 {
+	if len(r.Tokens) != 4 || *r.Tokens["input"] == 0 || *r.Tokens["output"] == 0 {
 		return errors.New("tokens needs input and output above 0, and no other kinds than cached and written")
 	}
 	for provider, kinds := range r.PaidAsInput {
@@ -172,7 +183,7 @@ func (r marketRules) choose(catalog map[marketModelID]marketModel) (marketChoice
 		today = append(today, marketOption{model, cost})
 	}
 	if len(today) == 0 {
-		return choice, errors.New("no model in use has a public price in this catalog, so nothing can be compared")
+		return choice, fmt.Errorf("%s. Check inUse and public prices before comparing models", strings.Join(choice.Warnings, ". "))
 	}
 	for id, model := range catalog {
 		if slices.ContainsFunc(r.InUse, func(use marketUse) bool { return use.marketModelID == id }) {
@@ -225,7 +236,7 @@ func (r marketRules) preferNewerPlanModels(candidates []marketCandidate, catalog
 			}
 			model := catalog[id]
 			cost, priced := r.cost(model)
-			if priced && !math.IsInf(cost, 0) && model.ReleasedOn != "" {
+			if priced && model.ReleasedOn != "" {
 				versions = append(versions, marketOption{model, cost})
 			}
 		}
@@ -272,7 +283,7 @@ func (r marketRules) preferMarketSeller(a, b marketCandidate, maker string) bool
 	if !reviewedA && (a.Provider == maker) != (b.Provider == maker) {
 		return a.Provider == maker
 	}
-	return cmp.Or(cmp.Compare(a.share, b.share), compareMarketModelIDs(a.marketModelID, b.marketModelID)) < 0
+	return cmp.Or(cmp.Compare(a.cost, b.cost), compareMarketModelIDs(a.marketModelID, b.marketModelID)) < 0
 }
 
 // faults says why a model can't be a candidate at any price. What a catalog leaves out counts as a fault.
@@ -302,12 +313,9 @@ func (r marketRules) faults(model marketModel) []string {
 // compare gives the reasons why a model could beat one that is in use. A newer model from the same provider may be better
 // at the same price. When the one in use is about to end, its successor is worth a test at any price.
 func (r marketRules) compare(model marketModel, today []marketOption) marketCandidate {
-	candidate := marketCandidate{marketModelID: model.marketModelID}
 	cost, _ := r.cost(model)
-	for i, used := range today {
-		if share := cost / used.cost; i == 0 || share < candidate.share {
-			candidate.share = share
-		}
+	candidate := marketCandidate{marketModelID: model.marketModelID, cost: cost}
+	for _, used := range today {
 		newer := model.Provider == used.Provider && releasedLater(model.ReleasedOn, used.ReleasedOn)
 		switch {
 		case newer && used.RetireOn != "":
@@ -344,19 +352,20 @@ func (r marketRules) cost(model marketModel) (float64, bool) {
 	prices := model.pricesFor(r.ContextTokens)
 	sum := 0.0
 	for _, kind := range []string{"input", "cached", "written", "output"} {
+		count := *r.Tokens[kind]
+		if count == 0 {
+			continue
+		}
 		price := prices[kind]
 		if price == nil && slices.Contains(r.PaidAsInput[model.Provider], kind) {
 			price = prices["input"]
 		}
 		if price == nil {
-			if r.Tokens[kind] > 0 {
-				return 0, false
-			}
-			continue
+			return 0, false
 		}
-		sum += *price * r.Tokens[kind]
+		sum += *price * count
 	}
-	return sum, sum > 0
+	return sum, sum > 0 && !math.IsInf(sum, 0)
 }
 
 // compareMarketCandidates puts the successor of a model that ends first, and then the cheapest.
@@ -367,7 +376,7 @@ func compareMarketCandidates(a, b marketCandidate) int {
 		}
 		return 1
 	}
-	return cmp.Or(cmp.Compare(a.share, b.share), compareMarketModelIDs(a.marketModelID, b.marketModelID))
+	return cmp.Or(cmp.Compare(a.cost, b.cost), compareMarketModelIDs(a.marketModelID, b.marketModelID))
 }
 
 func (id marketModelID) name() string { return id.Provider + "/" + id.Model }

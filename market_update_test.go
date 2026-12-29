@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -206,5 +207,90 @@ func TestMarketUpdateLeavesAnotherRunAlone(t *testing.T) {
 	}
 	if _, err := source.run(); err != nil {
 		t.Errorf("the folder is free again: %v", err)
+	}
+}
+
+func TestMarketUpdateNeedsAComparableListBeforeSaving(t *testing.T) {
+	source := newMarketSource(t)
+	first, err := source.run()
+	if err != nil {
+		t.Fatal(err)
+	}
+	good, err := os.ReadFile(source.list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The catalog still passes the change limits, but the only reference model is missing.
+	source.answer = strings.ReplaceAll(source.answer, `"today"`, `"unknown"`)
+	report, err := source.run()
+	if err == nil || !strings.Contains(report.Problem, "home/today") || report.ReadOn != first.ReadOn ||
+		len(report.Changes) != 0 || len(report.Rejected) != len(first.Rejected) {
+		t.Error("expected a warning about the missing model and a report from the last good list")
+	}
+	if saved, err := os.ReadFile(source.list); err != nil || !bytes.Equal(saved, good) {
+		t.Error("a failed comparison replaced the last good list")
+	}
+}
+
+func TestMarketUpdateProtectsRulesDuringCleanup(t *testing.T) {
+	source := newMarketSource(t)
+	source.rules = writeMarketFixture(t, filepath.Dir(source.list), "last.json.new", marketRulesFixture)
+	var out bytes.Buffer
+	err := updateMarket(t.Context(), source.address, []string{source.rules, source.list}, &out)
+	if err == nil || !strings.Contains(err.Error(), source.rules) || out.Len() != 0 {
+		t.Error("expected the command to reject a rules file in the catalog's scratch location")
+	}
+	if saved, err := os.ReadFile(source.rules); err != nil || string(saved) != marketRulesFixture {
+		t.Error("the rules file was removed as an unfinished write")
+	}
+}
+
+func TestMarketUpdateCancelledReadKeepsTheLastGoodList(t *testing.T) {
+	source := newMarketSource(t)
+	if _, err := source.run(); err != nil {
+		t.Fatal(err)
+	}
+	good, err := os.ReadFile(source.list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"home":`)
+		w.(http.Flusher).Flush()
+		cancel()
+	}))
+	defer server.Close()
+	var out bytes.Buffer
+	err = updateMarket(ctx, server.URL, []string{source.rules, source.list}, &out)
+	var report marketReport
+	if err == nil || json.Unmarshal(out.Bytes(), &report) != nil || report.Problem == "" || len(report.Changes) != 0 {
+		t.Errorf("expected a report of interrupted reading, got %v", err)
+	}
+	if saved, err := os.ReadFile(source.list); err != nil || !bytes.Equal(saved, good) {
+		t.Error("an interrupted read replaced the last good list")
+	}
+}
+
+func TestMarketUpdateOfflineNamesNextStep(t *testing.T) {
+	source := newMarketSource(t)
+	server := httptest.NewServer(http.NotFoundHandler())
+	server.Close()
+	var out bytes.Buffer
+	err := updateMarket(t.Context(), server.URL, []string{source.rules, source.list}, &out)
+	if err == nil || !strings.Contains(err.Error(), "retry") || out.Len() > 0 {
+		t.Errorf("offline first run needs a retry instruction and no catalog: %v", err)
+	}
+	if files, err := os.ReadDir(filepath.Dir(source.list)); err != nil || len(files) != 0 {
+		t.Errorf("offline first run left files: %v, %v", files, err)
+	}
+}
+
+func TestMarketUpdateNeedsAnExistingDirectory(t *testing.T) {
+	source := newMarketSource(t)
+	dir := filepath.Join(t.TempDir(), "missing")
+	err := updateMarket(t.Context(), source.address, []string{source.rules, filepath.Join(dir, "last.json")}, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), dir) || !strings.Contains(err.Error(), "writable") {
+		t.Errorf("the error should explain how to supply a writable catalog directory: %v", err)
 	}
 }
