@@ -58,6 +58,26 @@ func startRcloneFixture(t *testing.T, binary, protocol, root string, args ...str
 	return nil
 }
 
+// rcloneGateway serves a folder with rclone, behind a gateway that gives each request its credential.
+// modify may change an answer.
+func rcloneGateway(t *testing.T, binary, root string, modify func(*http.Response) error) string {
+	t.Helper()
+	target := startRcloneFixture(t, binary, "webdav", root, "--user=role-fixture", "--pass=synthetic-fixture-only")
+	proxy := &httputil.ReverseProxy{ModifyResponse: modify, Rewrite: func(request *httputil.ProxyRequest) {
+		request.SetURL(target)
+		request.Out.SetBasicAuth("role-fixture", "synthetic-fixture-only")
+	}}
+	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Basic kagent-credential-injected" {
+			http.Error(w, "fixture role credential missing", http.StatusUnauthorized)
+			return
+		}
+		proxy.ServeHTTP(w, r)
+	}))
+	t.Cleanup(gateway.Close)
+	return gateway.URL
+}
+
 func verifyFixtureReceipt(ctx context.Context, s *Store) (string, error) {
 	receipt := *s
 	receipt.object = privateReceipt
@@ -164,14 +184,10 @@ func testRcloneWorkerReplacement(t *testing.T, loseReceiptAck bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	target := startRcloneFixture(t, binary, "webdav", writerRoot, "--user=role-fixture", "--pass=synthetic-fixture-only")
-	proxy := &httputil.ReverseProxy{Rewrite: func(request *httputil.ProxyRequest) {
-		request.SetURL(target)
-		request.Out.SetBasicAuth("role-fixture", "synthetic-fixture-only")
-	}}
 	var lostReceiptAck atomic.Bool
+	var modify func(*http.Response) error
 	if loseReceiptAck {
-		proxy.ModifyResponse = func(response *http.Response) error {
+		modify = func(response *http.Response) error {
 			if response.Request.Method == http.MethodPut && response.Request.URL.Path == privateReceipt &&
 				(response.StatusCode == http.StatusCreated || response.StatusCode == http.StatusNoContent) &&
 				lostReceiptAck.CompareAndSwap(false, true) {
@@ -181,15 +197,8 @@ func testRcloneWorkerReplacement(t *testing.T, loseReceiptAck bool) {
 			return nil
 		}
 	}
-	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Basic kagent-credential-injected" {
-			http.Error(w, "fixture role credential missing", http.StatusUnauthorized)
-			return
-		}
-		proxy.ServeHTTP(w, r)
-	}))
-	defer gateway.Close()
-	writer, err := New(gateway.URL)
+	gateway := rcloneGateway(t, binary, writerRoot, modify)
+	writer, err := New(gateway)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +229,7 @@ func testRcloneWorkerReplacement(t *testing.T, loseReceiptAck bool) {
 		cmd := exec.CommandContext(ctx, executable, "-test.run=^TestRcloneRecoveryWorker$")
 		cmd.Env = append(cmd.Environ(),
 			"LANE_STATE_RECOVERY_TEST_WORKER="+mode,
-			"LANE_STATE_RECOVERY_TEST_ENDPOINT="+gateway.URL,
+			"LANE_STATE_RECOVERY_TEST_ENDPOINT="+gateway,
 			"LANE_STATE_RECOVERY_TEST_ARCHIVE="+candidate)
 		return cmd
 	}
@@ -296,7 +305,7 @@ func testRcloneWorkerReplacement(t *testing.T, loseReceiptAck bool) {
 	if err := closeResponse(hidden, http.StatusNotFound); err != nil {
 		t.Fatal(err)
 	}
-	anonymous, err := http.Get(gateway.URL + privateCandidate)
+	anonymous, err := http.Get(gateway + privateCandidate)
 	if err != nil {
 		t.Fatal(err)
 	}
