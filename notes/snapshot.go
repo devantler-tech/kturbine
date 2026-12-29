@@ -33,30 +33,22 @@ func (turn Snapshot) Workspace() string {
 
 // RunSnapshot restores private notes for a turn and saves them only when run
 // reports success without an error. The store has no lease during the turn.
-// If recovery is unconfirmed, it returns ErrPrivateRetention and leaves the
-// private scratch directory in place.
+// As with BeginSnapshot, the caller provides a private scratch directory and
+// owns its lifetime, including recovery after an interrupted process. A
+// return matching ErrPrivateRetention means the caller must keep the scratch.
 func (s *Store) RunSnapshot(
 	ctx context.Context,
+	scratch string,
 	notice io.Writer,
 	retain func(string) error,
 	run func(context.Context, string) (bool, error),
-) (err error) {
+) error {
 	if run == nil {
 		return errors.New("snapshot turn is required")
 	}
 	if retain == nil {
 		return errRecoveryRequired
 	}
-	scratch, err := os.MkdirTemp("", "lane-memory.")
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if !errors.Is(err, ErrPrivateRetention) {
-			err = errors.Join(err, os.RemoveAll(scratch))
-		}
-	}()
-
 	turn, err := s.BeginSnapshot(ctx, scratch, notice)
 	if err != nil {
 		return fmt.Errorf("restore private snapshot: %w", err)

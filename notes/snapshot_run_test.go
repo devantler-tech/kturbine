@@ -1,18 +1,20 @@
 package notes
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func newSnapshotRunStore(t *testing.T) (*Store, *testStore) {
 	t.Helper()
-	t.Setenv("TMPDIR", t.TempDir())
 	fixture := newTestStore(t)
 	store, err := New(fixture.url)
 	if err != nil {
@@ -21,36 +23,23 @@ func newSnapshotRunStore(t *testing.T) (*Store, *testStore) {
 	return store, fixture
 }
 
-func assertSnapshotScratchRemoved(t *testing.T, scratch string) {
-	t.Helper()
-	if scratch == "" {
-		t.Fatal("the run did not receive a snapshot workspace")
-	}
-	if _, err := os.Stat(scratch); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("scratch directory after run: %v, want it removed", err)
-	}
-}
-
 func TestRunSnapshotRestoresAndSavesWithShortLeases(t *testing.T) {
 	store, fixture := newSnapshotRunStore(t)
+	scratch := t.TempDir()
+	temp := t.TempDir()
+	t.Setenv("TMPDIR", temp)
 	if err := turn(t.Context(), t, fixture.url, func(folder string) error {
 		return os.WriteFile(filepath.Join(folder, "notes"), []byte("old notes"), 0600)
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	var scratch string
-	if err := store.RunSnapshot(t.Context(), io.Discard, func(string) error {
+	if err := store.RunSnapshot(t.Context(), scratch, io.Discard, func(string) error {
 		t.Error("a successful save should not ask for recovery")
 		return os.ErrInvalid
 	}, func(ctx context.Context, workspace string) (bool, error) {
-		scratch = filepath.Dir(workspace)
-		info, err := os.Stat(scratch)
-		if err != nil {
-			return false, err
-		}
-		if info.Mode().Perm()&0077 != 0 {
-			t.Fatalf("scratch directory permissions = %o, want private", info.Mode().Perm())
+		if want := filepath.Join(scratch, "memory"); workspace != want {
+			t.Fatalf("workspace = %q, want %q", workspace, want)
 		}
 		if got := notesOf(t, workspace); got != "old notes" {
 			t.Fatalf("restored notes = %q, want old notes", got)
@@ -70,7 +59,13 @@ func TestRunSnapshotRestoresAndSavesWithShortLeases(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	assertSnapshotScratchRemoved(t, scratch)
+	if got := notesOf(t, filepath.Join(scratch, "memory")); got != "new notes" {
+		t.Fatalf("caller-owned workspace contains %q, want new notes", got)
+	}
+	entries, err := os.ReadDir(temp)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("process temporary directory should stay empty: %v, %v", entries, err)
+	}
 	assertRestoredNotes(t, store, map[string]string{"notes": "new notes", "intervening.md": "other turn"})
 }
 
@@ -87,12 +82,11 @@ func TestRunSnapshotDiscardsFailedTurns(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			store, fixture := newSnapshotRunStore(t)
-			var scratch string
-			err := store.RunSnapshot(t.Context(), io.Discard, func(string) error {
+			scratch := t.TempDir()
+			err := store.RunSnapshot(t.Context(), scratch, io.Discard, func(string) error {
 				t.Error("a failed turn should not ask for recovery")
 				return os.ErrInvalid
 			}, func(_ context.Context, workspace string) (bool, error) {
-				scratch = filepath.Dir(workspace)
 				if err := os.WriteFile(filepath.Join(workspace, "notes"), []byte("unfinished change"), 0600); err != nil {
 					return false, err
 				}
@@ -101,7 +95,6 @@ func TestRunSnapshotDiscardsFailedTurns(t *testing.T) {
 			if !errors.Is(err, test.err) {
 				t.Fatalf("run returned %v, want %v", err, test.err)
 			}
-			assertSnapshotScratchRemoved(t, scratch)
 			fixture.mu.Lock()
 			defer fixture.mu.Unlock()
 			if fixture.writes != 0 || fixture.staged.data != nil || fixture.locked {
@@ -111,7 +104,7 @@ func TestRunSnapshotDiscardsFailedTurns(t *testing.T) {
 	}
 }
 
-func TestRunSnapshotKeepsScratchUntilRecoveryIsConfirmed(t *testing.T) {
+func TestRunSnapshotReportsUnconfirmedRecovery(t *testing.T) {
 	for _, test := range []struct {
 		name      string
 		retainErr error
@@ -125,8 +118,9 @@ func TestRunSnapshotKeepsScratchUntilRecoveryIsConfirmed(t *testing.T) {
 			fixture.failWrite = true
 			fixture.mu.Unlock()
 			recovered := t.TempDir()
+			scratch := t.TempDir()
 			var workspace, recoveryArchive string
-			err := store.RunSnapshot(t.Context(), io.Discard, func(archive string) error {
+			err := store.RunSnapshot(t.Context(), scratch, io.Discard, func(archive string) error {
 				recoveryArchive = archive
 				file, err := os.Open(archive)
 				if err != nil {
@@ -147,7 +141,6 @@ func TestRunSnapshotKeepsScratchUntilRecoveryIsConfirmed(t *testing.T) {
 				if errors.Is(err, ErrPrivateRetention) {
 					t.Fatalf("confirmed recovery returned a retention error: %v", err)
 				}
-				assertSnapshotScratchRemoved(t, filepath.Dir(workspace))
 				return
 			}
 			if !errors.Is(err, ErrPrivateRetention) || !errors.Is(err, test.retainErr) {
@@ -161,4 +154,70 @@ func TestRunSnapshotKeepsScratchUntilRecoveryIsConfirmed(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestInterruptedSnapshotLeavesOnlyCallerOwnedScratch(t *testing.T) {
+	const worker = "snapshot-test-worker"
+	args := os.Args
+	if len(args) >= 4 && args[len(args)-3] == worker {
+		runInterruptedSnapshotWorker(t, args[len(args)-2], args[len(args)-1])
+		return
+	}
+
+	_, fixture := newSnapshotRunStore(t)
+	scratch := t.TempDir()
+	temp := t.TempDir()
+	t.Setenv("TMPDIR", temp)
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(
+		ctx, executable, "-test.run=^TestInterruptedSnapshotLeavesOnlyCallerOwnedScratch$",
+		"--", worker, fixture.url, scratch,
+	)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	ready, readErr := bufio.NewReader(stdout).ReadString('\n')
+	killErr := cmd.Process.Kill()
+	_ = cmd.Wait()
+	if readErr != nil || ready != "ready\n" || killErr != nil {
+		t.Fatalf("snapshot worker did not reach the interruption point: %q, read %v, kill %v", ready, readErr, killErr)
+	}
+
+	if got := notesOf(t, filepath.Join(scratch, "memory")); got != "interrupted notes" {
+		t.Fatalf("caller-owned workspace contains %q, want interrupted notes", got)
+	}
+	entries, err := os.ReadDir(temp)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("the interrupted turn left unexpected temporary files: %v, %v", entries, err)
+	}
+}
+
+func runInterruptedSnapshotWorker(t *testing.T, url, scratch string) {
+	t.Helper()
+	store, err := New(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = store.RunSnapshot(t.Context(), scratch, io.Discard, func(string) error {
+		return os.ErrInvalid
+	}, func(ctx context.Context, workspace string) (bool, error) {
+		if err := os.WriteFile(filepath.Join(workspace, "notes"), []byte("interrupted notes"), 0600); err != nil {
+			return false, err
+		}
+		if _, err := io.WriteString(os.Stdout, "ready\n"); err != nil {
+			return false, err
+		}
+		<-ctx.Done()
+		return false, ctx.Err()
+	})
+	t.Fatalf("the worker exited before it was killed: %v", err)
 }
