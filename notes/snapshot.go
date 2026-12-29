@@ -117,7 +117,8 @@ func (turn Snapshot) commit(ctx context.Context, scratch string, notice io.Write
 		return "", err
 	}
 	archive := filepath.Join(scratch, "commit.tar")
-	if err := WriteReconciledArchive(turn.baseline, turn.working, latest, archive); err != nil {
+	digest := sha256.New()
+	if err := writeReconciledArchive(turn.baseline, turn.working, latest, archive, digest); err != nil {
 		return "", fmt.Errorf("reconcile private archive: %w", err)
 	}
 	// Withhold UNLOCK if either the fence or the canonical save has an uncertain outcome.
@@ -126,7 +127,7 @@ func (turn Snapshot) commit(ctx context.Context, scratch string, notice io.Write
 		return archive, fmt.Errorf("fence state save: %w", err)
 	}
 	release = true
-	if err := lease.stageSnapshot(ctx, archive); err != nil {
+	if err := lease.stageSnapshot(ctx, archive, hex.EncodeToString(digest.Sum(nil))); err != nil {
 		return archive, fmt.Errorf("stage reconciled archive: %w", err)
 	}
 	release = false
@@ -138,28 +139,19 @@ func (turn Snapshot) commit(ctx context.Context, scratch string, notice io.Write
 }
 
 // Keep a verified complete copy on the role store before replacing the canonical archive.
-func (l *Lease) stageSnapshot(ctx context.Context, archive string) (err error) {
-	file, info, err := regularFile(os.Open(archive))
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, file.Close()) }()
-	hash := sha256.New()
-	if _, err := io.Copy(hash, io.NewSectionReader(file, 0, info.Size())); err != nil {
-		return err
-	}
+func (l *Lease) stageSnapshot(ctx context.Context, archive, want string) error {
 	staging := *l.store
 	staging.object = stagedSnapshotObject
 	stageLease := *l
 	stageLease.store = &staging
-	if err := stageLease.put(ctx, io.NewSectionReader(file, 0, info.Size()), "application/x-tar"); err != nil {
+	if err := stageLease.Save(ctx, archive); err != nil {
 		return err
 	}
 	digest, err := staging.candidateDigest(ctx)
 	if err != nil {
 		return fmt.Errorf("read staged archive: %w", err)
 	}
-	if digest != hex.EncodeToString(hash.Sum(nil)) {
+	if digest != want {
 		return errors.New("staged archive readback did not match the reconciled archive")
 	}
 	return nil
