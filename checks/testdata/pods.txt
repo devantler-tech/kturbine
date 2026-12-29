@@ -192,6 +192,18 @@
         "workingDir": "/work"
       }
     ],
+    "dnsConfig": {
+      "options": [
+        {
+          "name": "timeout",
+          "value": "2"
+        },
+        {
+          "name": "attempts",
+          "value": "1"
+        }
+      ]
+    },
     "enableServiceLinks": false,
     "initContainers": [
       {
