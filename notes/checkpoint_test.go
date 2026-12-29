@@ -3,6 +3,8 @@ package notes
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -17,6 +19,8 @@ type copyFixture struct {
 	data []byte
 	// failVoid and failReads refuse that many attempts to void or to read the copy.
 	failVoid, failReads int
+	// loseAnswerTo is a copy that is saved while its answer says that it was not.
+	loseAnswerTo string
 }
 
 func (c *copyFixture) serve(w http.ResponseWriter, r *http.Request, held bool) {
@@ -42,6 +46,10 @@ func (c *copyFixture) serve(w http.ResponseWriter, r *http.Request, held bool) {
 			return
 		}
 		c.data = data
+		if c.loseAnswerTo != "" && bytes.Contains(data, []byte(c.loseAnswerTo)) {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
 		w.WriteHeader(http.StatusCreated)
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
@@ -225,5 +233,83 @@ func TestTheCopyNamesTheNotesItBeganWith(t *testing.T) {
 	_, _ = store.run(t, "found on the way", "", false)
 	if first, _, _ := strings.Cut(string(store.copy.data), "\n"); len(first) != 64 {
 		t.Fatalf("the copy begins with %q", first)
+	}
+}
+
+func TestACopyIsTakenAfterARunThatWasKilledWhileItTookIt(t *testing.T) {
+	store := newCopyStore(t)
+	_, _ = store.run(t, "found on the way", "", false)
+	client, err := New(store.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, err := client.Acquire(t.Context(), io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(t.TempDir(), "memory")
+	for _, left := range []string{folder, folder + ".checkpoint"} {
+		if err := errors.Join(os.Mkdir(left, 0o700), os.WriteFile(filepath.Join(left, "half"), nil, 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var base [32]byte
+	first, _, _ := strings.Cut(string(store.copied()), "\n")
+	if _, err := hex.Decode(base[:], []byte(first)); err != nil {
+		t.Fatal(err)
+	}
+	// The slash at the end names the same folder.
+	if taken, err := lease.Checkpoint(base, io.Discard).Resume(t.Context(), folder+"/"); err != nil || !taken {
+		t.Fatalf("taken: %v, %v", taken, err)
+	}
+	if _, err := os.Stat(filepath.Join(folder, "half")); notesOf(t, folder) != "found on the way" || !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("the notes are not those of the run that was cut off")
+	}
+	if err := lease.Unlock(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestNotesThatChangeBackReplaceACopyThatMayHaveBeenSaved(t *testing.T) {
+	store := newCopyStore(t)
+	client, err := New(store.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, err := client.Acquire(t.Context(), io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(t.TempDir(), "memory")
+	write := func(text string) {
+		if err := os.WriteFile(filepath.Join(folder, "notes"), []byte(text), 0o600); err != nil {
+			t.Error(err)
+		}
+	}
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	store.copy.loseAnswerTo = "a detour"
+	steps := []string{"the good way", "a detour", "the good way"}
+	write(steps[0])
+	ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
+	defer stop()
+	step := 0
+	lease.Checkpoint([32]byte{}, io.Discard).Keep(ctx, folder, [32]byte{}, func(context.Context) error {
+		if !bytes.Contains(store.copied(), []byte(steps[step])) {
+			return nil
+		}
+		if step++; step == len(steps) {
+			stop()
+			return nil
+		}
+		write(steps[step])
+		return nil
+	})
+	if step != len(steps) {
+		t.Fatalf("the store kept the copy of %q", steps[step-1])
+	}
+	if err := lease.Unlock(context.WithoutCancel(ctx)); err != nil {
+		t.Fatal(err)
 	}
 }

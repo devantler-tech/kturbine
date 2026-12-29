@@ -69,8 +69,10 @@ func (c *Checkpoint) Resume(ctx context.Context, workspace string) (bool, error)
 	if !ours {
 		return false, nil
 	}
+	workspace = filepath.Clean(workspace) // The copy is made beside it, not in it.
 	copied := workspace + ".checkpoint"
-	if err := os.Mkdir(copied, 0700); err != nil {
+	// An earlier run that was killed here left its half of the work behind.
+	if err := errors.Join(os.RemoveAll(copied), os.Mkdir(copied, 0700)); err != nil {
 		return false, err
 	}
 	if err := restoreArchive(copied, bytes.NewReader(archive)); err != nil {
@@ -88,7 +90,7 @@ func (c *Checkpoint) Resume(ctx context.Context, workspace string) (bool, error)
 // of the digest current. At every look it also calls look, for example to save a report that
 // says how far the run came.
 func (c *Checkpoint) Keep(ctx context.Context, workspace string, current [sha256.Size]byte, look func(context.Context) error) {
-	archive := filepath.Join(filepath.Dir(workspace), "checkpoint.tar")
+	archive := filepath.Join(filepath.Dir(filepath.Clean(workspace)), "checkpoint.tar")
 	header := fmt.Appendf(nil, "%x\n", c.base)
 	seen, kept := current, current
 	every := time.NewTicker(checkpointEvery)
@@ -101,6 +103,9 @@ func (c *Checkpoint) Keep(ctx context.Context, workspace string, current [sha256
 		}
 		digest, err := writeArchiveWithPrefix(workspace, archive, header)
 		if err == nil && digest == seen && digest != kept {
+			// After a failure the store may hold either copy, so even notes that were kept
+			// before are saved again.
+			kept = [sha256.Size]byte{}
 			if err = c.save(ctx, archive); err == nil {
 				kept = digest
 			}
