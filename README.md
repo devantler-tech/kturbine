@@ -42,6 +42,8 @@ repositories, scripts and agents, and other set-ups need changes in the code.
   Platform repository, and nothing here uses it yet.
 - `pace`: reads what a subscription's provider says about its limits, and decides whether a run may work now or leaves the rest of the
   week to later runs. It comes from the Platform repository too, and nothing here uses it yet.
+- `runlog`: reads which models and tokens a run used and how full its memory is, and copies its transcript without secrets and
+  private notes. It comes from the Platform repository too, and nothing here uses it yet.
 - `main.go`: the program that joins the parts, and runs the meter when a lane costs money per call.
 - `network`: shows in a throwaway cluster that a paid agent reaches its model through the meter only, and that an agent that repeats
   merged changes can't look the answer up. `rules.yaml` has the network rules both need.
