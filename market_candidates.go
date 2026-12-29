@@ -173,10 +173,45 @@ func (r marketRules) choose(catalog map[marketModelID]marketModel) (marketChoice
 			choice.Recommend = append(choice.Recommend, candidate)
 		}
 	}
+	choice.Recommend = r.oneRecommendationPerModel(choice.Recommend, catalog)
 	for _, group := range [][]marketCandidate{choice.Test, choice.Recommend, choice.Rejected} {
 		slices.SortFunc(group, compareMarketCandidates)
 	}
 	return choice, nil
+}
+
+// Group recommendations only when the catalog explicitly identifies their shared underlying model.
+// Each candidate keeps its seller's price, review requirements and provider-specific identifier.
+func (r marketRules) oneRecommendationPerModel(candidates []marketCandidate, catalog map[marketModelID]marketModel) []marketCandidate {
+	best := make(map[string]marketCandidate)
+	distinct := candidates[:0]
+	for _, candidate := range candidates {
+		canonical := catalog[candidate.marketModelID].CanonicalModelID
+		maker, model, split := strings.Cut(canonical, "/")
+		if !split || !marketName(maker) || !marketName(model) || strings.Contains(model, "/") {
+			distinct = append(distinct, candidate)
+			continue
+		}
+		current, found := best[canonical]
+		if !found || r.preferMarketSeller(candidate, current, maker) {
+			best[canonical] = candidate
+		}
+	}
+	for _, candidate := range best {
+		distinct = append(distinct, candidate)
+	}
+	return distinct
+}
+
+func (r marketRules) preferMarketSeller(a, b marketCandidate, maker string) bool {
+	reviewedA, reviewedB := slices.Contains(r.Reviewed, a.Provider), slices.Contains(r.Reviewed, b.Provider)
+	if reviewedA != reviewedB {
+		return reviewedA
+	}
+	if !reviewedA && (a.Provider == maker) != (b.Provider == maker) {
+		return a.Provider == maker
+	}
+	return cmp.Or(cmp.Compare(a.share, b.share), compareMarketModelIDs(a.marketModelID, b.marketModelID)) < 0
 }
 
 // faults says why a model can't be a candidate at any price. What a catalog leaves out counts as a fault.

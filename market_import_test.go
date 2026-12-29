@@ -13,7 +13,7 @@ func TestMarketImportFeedsMarketChanges(t *testing.T) {
 	const source = `{
 		"second": {"id":"second","models":{"other":{"id":"other","release_date":"soon","reasoning":false,"limit":{"context":0}}}},
 		"first": {"id":"first","api":"https://example.invalid","models":{
-			"vendor/example": {"id":"vendor/example","release_date":"2026-11","cost":{"input":0,"output":2,"cache_read":0.25,"cache_write":0.5,
+			"vendor/example": {"id":"vendor/example","canonical_model_id":"maker/example","release_date":"2026-11","cost":{"input":0,"output":2,"cache_read":0.25,"cache_write":0.5,
 				"tiers":[{"input":1,"output":4,"tier":{"type":"context","size":32000}},{"input":9,"output":9,"tier":{"type":"region","size":1}}]},
 				"tool_call":true,"reasoning":true,"limit":{"context":64000},
 				"reasoning_options":[{"type":"toggle"},{"type":"effort","values":["low",null,"high","low"]}]}
@@ -35,6 +35,9 @@ func TestMarketImportFeedsMarketChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := catalog[marketModelID{Provider: "first", Model: "vendor/example"}]
+	if first.CanonicalModelID != "maker/example" {
+		t.Errorf("wrong canonical model ID: %q", first.CanonicalModelID)
+	}
 	for name, want := range map[string]float64{"input": 0, "output": 2, "cached": 0.25, "written": 0.5} {
 		if got := first.Prices[name]; got == nil || *got != want {
 			t.Errorf("price %s was not imported as %g", name, want)

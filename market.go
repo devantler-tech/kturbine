@@ -25,14 +25,15 @@ type marketLongPrice struct {
 
 type marketModel struct {
 	marketModelID
-	Prices          map[string]*float64 `json:"prices,omitempty"`
-	LongPrices      []marketLongPrice   `json:"longPrices,omitempty"`
-	ReasoningLevels []string            `json:"reasoningLevels,omitempty"`
-	ReleasedOn      string              `json:"releasedOn,omitempty"`
-	RetireOn        string              `json:"retireOn,omitempty"`
-	ToolCalling     *bool               `json:"toolCalling,omitempty"`
-	Reasoning       *bool               `json:"reasoning,omitempty"`
-	ContextTokens   *int                `json:"contextTokens,omitempty"`
+	CanonicalModelID string              `json:"canonicalModelId,omitempty"`
+	Prices           map[string]*float64 `json:"prices,omitempty"`
+	LongPrices       []marketLongPrice   `json:"longPrices,omitempty"`
+	ReasoningLevels  []string            `json:"reasoningLevels,omitempty"`
+	ReleasedOn       string              `json:"releasedOn,omitempty"`
+	RetireOn         string              `json:"retireOn,omitempty"`
+	ToolCalling      *bool               `json:"toolCalling,omitempty"`
+	Reasoning        *bool               `json:"reasoning,omitempty"`
+	ContextTokens    *int                `json:"contextTokens,omitempty"`
 }
 
 type marketChange struct {
