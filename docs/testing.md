@@ -57,12 +57,12 @@ Formatting should print no paths. The optional checks below require extra
 tools or repositories. Supply the shell variables first. Run the relevant
 line only. They are unnecessary for the README examples.
 
-| Variable | Prerequisite |
-|---|---|
-| `CLAIM_SCRIPT` | Absolute path to the real claim script, its tools and a Git identity set up for signed fixture commits |
-| `TEXT_SCRIPT` | Absolute path to the real PR body contract script and its tools |
-| `GO_IMAGE` | Docker and a Go Alpine image pinned by digest. The fetch container needs the module proxy. |
-| `KAGENT_CHECKOUT` | Disposable checkout of the matching kagent version including its Go module |
+| Variable          | Prerequisite                                                                                           |
+|-------------------|--------------------------------------------------------------------------------------------------------|
+| `CLAIM_SCRIPT`    | Absolute path to the real claim script, its tools and a Git identity set up for signed fixture commits |
+| `TEXT_SCRIPT`     | Absolute path to the real PR body contract script and its tools                                        |
+| `GO_IMAGE`        | Docker and a Go Alpine image pinned by digest. The fetch container needs the module proxy.             |
+| `KAGENT_CHECKOUT` | Disposable checkout of the matching kagent version including its Go module                             |
 
 ```bash
 AGENT_CLAIM="$CLAIM_SCRIPT" go test ./claim

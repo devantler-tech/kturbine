@@ -21,17 +21,17 @@ Use the reviewed settings for your installation. Keep them out of source control
 Paths below are absolute where specified. The table names JSON fields, with
 dots indicating nesting.
 
-| Field | What to provide |
-|---|---|
-| `state`, `stop` | Absolute paths. Choose a new state directory for the first setup. The stop file prevents new work while present. |
-| `kagent.url` | The agent service endpoint |
-| `github.api`, `github.clone`, `github.tokenFile` | GraphQL endpoint, repository URL prefix and absolute path to the operator-managed token file |
-| `scripts.claim`, `scripts.text` | Absolute paths to `agent-claim.sh` and `pr-body-contract.sh` |
-| `checks` | `memory`, `cpus` as strings and either `docker` (the executable) or `cluster` |
-| `maxLines`, `maxFiles`, `sessionMinutes` | Positive limits for a patch and one agent attempt |
-| `lanes` | Map each lane name to its `agent` in namespace/name form, `runsPerDay` and `runsPerTask` |
-| `workflows` | Map each task type to its named options. See [choosing](#choosing-an-option). |
-| `listPrices` | Public token weights by model for comparisons on a plan. Include input, cached and output, plus written when billed separately. |
+| Field                                            | What to provide                                                                                                                 |
+|--------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------|
+| `state`, `stop`                                  | Absolute paths. Choose a new state directory for the first setup. The stop file prevents new work while present.                |
+| `kagent.url`                                     | The agent service endpoint                                                                                                      |
+| `github.api`, `github.clone`, `github.tokenFile` | GraphQL endpoint, repository URL prefix and absolute path to the operator-managed token file                                    |
+| `scripts.claim`, `scripts.text`                  | Absolute paths to `agent-claim.sh` and `pr-body-contract.sh`                                                                    |
+| `checks`                                         | `memory`, `cpus` as strings and either `docker` (the executable) or `cluster`                                                   |
+| `maxLines`, `maxFiles`, `sessionMinutes`         | Positive limits for a patch and one agent attempt                                                                               |
+| `lanes`                                          | Map each lane name to its `agent` in namespace/name form, `runsPerDay` and `runsPerTask`                                        |
+| `workflows`                                      | Map each task type to its named options. See [choosing](#choosing-an-option).                                                   |
+| `listPrices`                                     | Public token weights by model for comparisons on a plan. Include input, cached and output, plus written when billed separately. |
 
 ## Commands
 
