@@ -149,7 +149,10 @@ observations use OpenRouter's own model identifiers and base text token rates. A
 reasoning support and context size remain observations. Missing capability fields stay unknown. Check
 the provider documentation before selecting an experiment. `market-candidates` picks what is worth a test with fixed rules from a
 reviewed file. Models.dev's canonical ID can group recommendations for the same underlying model.
-Each representative uses its own seller's eligibility, price and review status. A public price only decides what gets tested.
+Each representative uses its own seller's eligibility, price and review status. When two test candidates
+belong to a reviewed model line at a provider with a plan, the newer version takes the older version's
+place if its release date is clearly later and the typical task costs the same or less at public prices.
+A public price only decides what gets tested.
 `market-update` reads models.dev once a day and keeps the last good list when that fails or the list is suddenly very different. The workflow settings
 and accepted-result comparisons govern which options run.
 

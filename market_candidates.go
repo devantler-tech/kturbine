@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -19,6 +20,8 @@ type marketRules struct {
 	Avoid []marketModelID `json:"avoid"`
 	// Plans names providers that a plan we have covers. Their terms and data handling are reviewed.
 	Plans []string `json:"plans"`
+	// PlanModelLines names reviewed groups of versions of the same model line within one provider.
+	PlanModelLines []marketPlanModelLine `json:"planModelLines,omitempty"`
 	// Reviewed names other providers whose terms and data handling are reviewed and accepted.
 	Reviewed []string `json:"reviewed"`
 	// ContextTokens is the smallest context our tasks fit in. A price for long requests counts when it starts below that.
@@ -29,6 +32,11 @@ type marketRules struct {
 	PaidAsInput map[string][]string `json:"paidAsInput"`
 	// Saving is the smallest share an option has to be cheaper by, such as 0.2.
 	Saving float64 `json:"saving"`
+}
+
+type marketPlanModelLine struct {
+	Provider string   `json:"provider"`
+	Models   []string `json:"models"`
 }
 
 // marketUse is a model that does real work today, and the reasoning levels it works at.
@@ -104,6 +112,22 @@ func (r marketRules) check() error {
 			return errors.New("every entry to avoid needs a provider")
 		}
 	}
+	lineModels := make(map[marketModelID]bool)
+	for _, line := range r.PlanModelLines {
+		if !marketName(line.Provider) || len(line.Models) < 2 {
+			return errors.New("each planModelLines entry needs a provider and at least two models")
+		}
+		for _, model := range line.Models {
+			if !marketName(model) {
+				return errors.New("each model in planModelLines needs a name")
+			}
+			id := marketModelID{Provider: line.Provider, Model: model}
+			if lineModels[id] {
+				return fmt.Errorf("planModelLines lists %q more than once", id.name())
+			}
+			lineModels[id] = true
+		}
+	}
 	for _, kind := range []string{"input", "cached", "written", "output"} {
 		if tokens, named := r.Tokens[kind]; !named || tokens < 0 {
 			return fmt.Errorf("tokens needs a number for %q", kind)
@@ -173,11 +197,48 @@ func (r marketRules) choose(catalog map[marketModelID]marketModel) (marketChoice
 			choice.Recommend = append(choice.Recommend, candidate)
 		}
 	}
+	choice.Test = r.preferNewerPlanModels(choice.Test, catalog)
 	choice.Recommend = r.oneRecommendationPerModel(choice.Recommend, catalog)
 	for _, group := range [][]marketCandidate{choice.Test, choice.Recommend, choice.Rejected} {
 		slices.SortFunc(group, compareMarketCandidates)
 	}
 	return choice, nil
+}
+
+// Narrow the list of tests only when another eligible version of the same reviewed line
+// is certainly newer and costs no more for the typical task.
+func (r marketRules) preferNewerPlanModels(candidates []marketCandidate, catalog map[marketModelID]marketModel) []marketCandidate {
+	if len(r.PlanModelLines) == 0 {
+		return candidates
+	}
+	eligible := make(map[marketModelID]bool, len(candidates))
+	for _, candidate := range candidates {
+		eligible[candidate.marketModelID] = true
+	}
+	superseded := make(map[marketModelID]bool)
+	for _, line := range r.PlanModelLines {
+		var versions []marketOption
+		for _, name := range line.Models {
+			id := marketModelID{Provider: line.Provider, Model: name}
+			if !eligible[id] {
+				continue
+			}
+			model := catalog[id]
+			cost, priced := r.cost(model)
+			if priced && !math.IsInf(cost, 0) && model.ReleasedOn != "" {
+				versions = append(versions, marketOption{model, cost})
+			}
+		}
+		for _, older := range versions {
+			for _, newer := range versions {
+				if releasedLater(newer.ReleasedOn, older.ReleasedOn) && newer.cost <= older.cost {
+					superseded[older.marketModelID] = true
+					break
+				}
+			}
+		}
+	}
+	return slices.DeleteFunc(candidates, func(candidate marketCandidate) bool { return superseded[candidate.marketModelID] })
 }
 
 // Group recommendations only when the catalog explicitly identifies their shared underlying model.
