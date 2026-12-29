@@ -45,6 +45,8 @@ repositories, scripts and agents, and other set-ups need changes in the code.
   week to later runs. It comes from the Platform repository too, and nothing here uses it yet.
 - `runlog`: saves what a run did: its transcripts without secrets and private notes, a report, and a short row for comparisons. It
   removes the oldest records when they take too much space. It comes from the Platform repository too, and nothing here uses it yet.
+- `sendback`: sends an agent back to work when it ends its turn while there is still something it can start, a fixed number of times. It
+  comes from the Platform repository too, and nothing here uses it yet.
 - `main.go`: the program that joins the parts, and runs the meter when a lane costs money per call.
 - `network`: shows in a throwaway cluster that a paid agent reaches its model through the meter only, and that an agent that repeats
   merged changes can't look the answer up. `rules.yaml` has the network rules both need.

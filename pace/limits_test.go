@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestUsageLimitsAreReadFromWhatTheProviderSaid(t *testing.T) {
@@ -57,5 +58,16 @@ func TestAProvidersWordsStayOneShortLine(t *testing.T) {
 	lines := limits.Facts()
 	if len(lines) != 1 || strings.Contains(lines[0], "\n") || len(lines[0]) > maxLimitText+60 {
 		t.Fatalf("got %d lines, the first %d bytes long", len(lines), len(lines[0]))
+	}
+}
+
+func TestALimitThatStartedAgainIsNotUsed(t *testing.T) {
+	now := time.Now()
+	limits := &Limits{windows: map[string]Window{
+		"five_hour": {Used: 99, Resets: now.Add(-time.Minute)},
+		"seven_day": {Used: 95, Resets: now.Add(time.Hour)},
+	}}
+	if !limits.Used(95, now) || limits.Used(96, now) || new(Limits).Used(0, now) {
+		t.Fatal("the share that is used is not right")
 	}
 }
