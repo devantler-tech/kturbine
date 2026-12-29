@@ -285,7 +285,9 @@ pass, it renews the claim, opens the draft, and only then gives the claim back. 
 Startup recovers a complete claim note even if the engine stopped just before renaming it. If the helper changed the claim
 but no proof reached disk, the task may have to wait for the lease to expire. Never remove an unknown claim.
 
-**After a crash.** Finished work stays on disk until its record names the draft, with a note of the branch it was to be published on. Every
+**After a crash.** A checkpoint before live publication preserves the attempts without counting a second run.
+Keep the [records version](engine.md#recover-after-a-stop) in mind when upgrading.
+Finished work stays on disk until its record names the draft, with a note of the branch it was to be published on. Every
 run has its own branch name with a random part, noted before the branch is made, so whatever has that name comes from this run. At the next
 start the engine looks on GitHub for it: a draft that was opened gets its record, also if people have changed or closed it since.
 An empty branch or one with only that work is removed, and the run without an end is recorded as lost, with its cost.

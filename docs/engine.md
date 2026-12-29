@@ -51,11 +51,26 @@ not a sequence. The first four examples cover setup, recovery and reporting.
   for a state directory called `NAME`. After a stop, retry setup if the target
   is absent. Never delete existing state to clear an error.
 - Only use `-add-lane` for a new lane already added to the settings.
-- With settings alone, the engine recovers previous work. Restart promptly
-  after an interruption. While cleanup is incomplete the engine retries and
-  renews claims. A claim can lapse after two hours.
 - The report reads existing run records. A fresh setup has none until the
   engine has opened them. Check the directory before assuming records are missing.
+
+## Recover after a stop
+
+Run `./kturbine -config settings.json` with the same state and agent identity.
+It ends old sessions and checks, looks for a draft and records the result
+before taking new work. With no confirmed draft, a crashed run counts as
+lost with its ledger cost. Fix any reported storage or service error and
+retry cleanup. Leave the state directory and its notes intact.
+
+Sending `-task` again requests another attempt. The engine names the existing
+draft and stops if it is waiting for review or was kept. A closed or repaired
+draft allows follow-up work.
+
+**Before upgrading**, update all readers of the private records. Before a live
+publication, the engine saves the checked attempts in a `progress` line.
+The previous version refuses the file at that line, even after the run ends.
+To recover, use a version that reads checkpoints with the original state.
+Never delete the line, replace a ledger or run setup again to force a downgrade.
 
 ## Tasks and drafts
 
@@ -67,6 +82,11 @@ and records the run as held. With `-draft` it can open a pull request.
 ./kturbine -config settings.json -task task.json
 ./kturbine -config settings.json -task task.json -draft
 ```
+
+If GitHub leaves out part of the issue history or branch list, the engine
+holds the task. After a lost reply it checks the original branch for a
+draft. It checks again before treating a pending write as absent. If the
+draft appears even later, inspect the issue on GitHub before retrying.
 
 A task file needs the issue ID, a configured type and a self-contained prompt.
 The agent gets the issue number and your prompt. Include the relevant facts
@@ -118,7 +138,8 @@ accepted results per hour. A failed attempt can move the task up a difficulty le
 
 `-judge` looks up every draft that is due and records it as kept, repaired or closed. Run it once a day. It only reads from GitHub.
 The first look is 7 days after the draft was merged or closed, the second 30 days after it was merged. A draft that is open or not
-due gets no verdict. If GitHub can't be read, nothing is recorded for that draft, the command fails at the end, and the next run asks again.
+due gets no verdict. A merged draft needs complete histories for both the issue and the draft. If a read fails or either
+history is incomplete, the command leaves that verdict pending, reports the error and asks again on the next run.
 
 A draft counts as repaired if its issue was opened again, or if a merged pull request in the same repository names the draft or
 its issue and its title starts with `fix` or `revert`. A repair that names neither is not seen. While the engine works, the

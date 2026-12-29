@@ -107,7 +107,7 @@ func newBench(t *testing.T) *bench {
 		b.mu.Lock()
 		b.hub++
 		b.mu.Unlock()
-		answer := `{"data":{"repository":{"id":"R","nameWithOwner":"o/r","defaultBranchRef":{"name":"main"},"issue":{"state":"OPEN"},"pullRequests":{"nodes":[]}}}}`
+		answer := `{"data":{"repository":{"id":"R","nameWithOwner":"o/r","isPrivate":false,"isArchived":false,"defaultBranchRef":{"name":"main"},"issue":{"state":"OPEN","timelineItems":{"pageInfo":{"hasPreviousPage":false},"nodes":[]}},"refs":{"pageInfo":{"hasNextPage":false},"nodes":[]},"ref":null,"pullRequests":{"pageInfo":{"hasPreviousPage":false},"nodes":[]}}}}`
 		if strings.Contains(string(raw), "pullRequests(headRefName") {
 			b.mu.Lock()
 			if b.deaf > 0 {
@@ -179,7 +179,9 @@ func TestJudgeRecordsRuleVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(w, `{"data":{"repository":{"nameWithOwner":"o/r","issue":{},"pullRequest":{"state":"MERGED","mergedAt":"2026-01-01T00:00:00Z"}}}}`)
+		const empty = `"timelineItems":{"pageInfo":{"hasPreviousPage":false},"nodes":[]}`
+		_, _ = fmt.Fprintf(w, `{"data":{"repository":{"nameWithOwner":"o/r","issue":{%s},
+			"pullRequest":{"state":"MERGED","mergedAt":"2026-01-01T00:00:00Z",%s}}}}`, empty, empty)
 	}))
 	defer server.Close()
 	c.GitHub.API = server.URL

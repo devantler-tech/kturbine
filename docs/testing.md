@@ -79,3 +79,33 @@ repositories. They check the reviewed plans and the registered task list.
 LIVE_CHECKS=1 go test -timeout 80m -run Reviewed ./checks
 TASK_LIST="$PWD/tasks/fix.json" go test -timeout 0 -run List ./checks
 ```
+
+## Check a downgrade
+
+Build the preceding revision with `go build -o /tmp/kturbine-previous .`
+before applying the records change. In the new tree run
+
+```bash
+KTURBINE_PREVIOUS=/tmp/kturbine-previous go test -race -count=1 -v -run '^TestCheckpointDowngrade$' .
+```
+
+The previous reader and writer should refuse the checkpoint without
+changing any ledger, even if a later line was cut short.
+
+## Interrupt and restart runs
+
+The default suite cuts each side of the effects in four run paths and
+samples 128 random sequences. To run 10,000 sequences per seed and print
+the inputs for replay, run
+
+```bash
+for seed in 940082 20261229; do
+  KTURBINE_SEED=$seed go test -race -v -count=1 -run '^TestRecoverySequences$' . || exit 1
+done
+```
+
+A failure names the seed and sequence. Repeat that seed to replay it.
+The tests reopen real ledgers with temporary state and local stand-ins.
+When changing the run path, add a fault test and update the matching row
+in `recovery_table_test.go`. The coverage check compares call lists and
+test names. Reviewers still need to check what each test proves.

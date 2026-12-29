@@ -596,14 +596,16 @@ func (c *config) run(ctx context.Context, out io.Writer, plans map[string]checks
 	}
 	engine := cascade.Engine{
 		Runner: client, Gate: gate, Ledger: ledger, Claim: claims.Claim, Free: claims.Free, Renew: claims.Renew,
-		Untouched: github.Untouched, Publish: github.Publish, Settle: github.Settle, Discard: os.RemoveAll, Now: time.Now,
+		Untouched: github.Untouched, Publish: github.Publish, Settle: github.Settle, Discard: work.Discard, Now: time.Now,
 	}
 	var last cascade.Record
 	engine.Save = func(r cascade.Record) error {
 		last = r
 		return book.Add(r)
 	}
-	if !open {
+	if open {
+		engine.Checkpoint = book.Checkpoint
+	} else {
 		engine.Publish = func(ctx context.Context, _ cascade.Task, workspace string) (string, error) {
 			return "", show(ctx, out, github, workspace)
 		}
@@ -626,27 +628,8 @@ func (c *config) run(ctx context.Context, out io.Writer, plans map[string]checks
 			return fmt.Errorf("lane %q still has a session, put it back into the settings", name)
 		}
 	}
-	finish := func() error {
-		// Sessions first: they cost something, and ending them needs neither Docker nor GitHub.
-		var running error
-		for name := range c.Lanes {
-			running = errors.Join(running, client.Recover(ctx, name))
-		}
-		if running != nil {
-			return fmt.Errorf("a session is not over: %w", running)
-		}
-		if err := gate.Clean(ctx); err != nil {
-			return fmt.Errorf("old check containers: %w", err)
-		}
-		left, err := store.Left()
-		if err != nil {
-			return err
-		}
-		if err := engine.Recover(ctx, book.Unfinished(), left); err != nil {
-			return fmt.Errorf("the last work is not settled: %w", err)
-		}
-		return claims.FreeAll()
-	}
+	cleanup := recovery{lanes: c.Lanes, endSession: client.Recover, cleanWorkers: gate.Clean, left: store.Left, engine: &engine, unfinished: book.Unfinished, release: claims.FreeAll}
+	finish := func() error { return cleanup.finish(ctx) }
 	if err := insist(ctx, finish); err != nil {
 		return err
 	}
@@ -658,6 +641,9 @@ func (c *config) run(ctx context.Context, out io.Writer, plans map[string]checks
 	}
 	if err := ledger.Check(); err != nil { // before anything is claimed
 		return err
+	}
+	if pull := book.Delivered(task.ID); pull != "" {
+		return fmt.Errorf("task %s already has draft %s. Check its review before retrying", task.ID, pull)
 	}
 	task.Prompt += work.Instructions
 	if !task.Urgent {
