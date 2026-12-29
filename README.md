@@ -104,6 +104,7 @@ It reads no network and starts nothing. The rules are a reviewed file:
   "inUse": [{"provider": "example", "model": "today", "levels": ["medium"]}],
   "avoid": [{"provider": "never"}, {"provider": "example", "model": "refused"}],
   "plans": ["example"],
+  "planModelLines": [{"provider": "example", "models": ["work-1", "work-2"]}],
   "reviewed": ["other"],
   "contextTokens": 200000,
   "tokens": {"input": 20000, "cached": 900000, "written": 60000, "output": 15000},
@@ -123,6 +124,9 @@ It reads no network and starts nothing. The rules are a reviewed file:
 - When a model in use has an end date, a newer one from its provider goes first, at any price.
 - `plans` and `reviewed` name providers whose terms and handling of data somebody has read and accepted. For any other provider
   the recommendation says that this is missing.
+- Optional `planModelLines` lists exact model IDs that someone has verified are versions of the same line at one provider.
+  List each model at most once and keep distinct variants in separate lines. The `test` list leaves out an older version only
+  when another test candidate in its line has a clearly later release date and costs the same or less for the typical task.
 - Recommendations with the same canonical model ID appear once. The cheapest eligible reviewed seller represents the model.
   If no eligible seller is reviewed, the maker represents it when listed, or the cheapest eligible seller does. These
   recommendations still require a provider review. Entries without a usable canonical ID keep separate recommendations.

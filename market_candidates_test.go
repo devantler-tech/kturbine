@@ -121,6 +121,111 @@ func TestMarketCandidatesRecommendOneSellerPerCanonicalModel(t *testing.T) {
 	}
 }
 
+func marketRulesWithPlanLines(lines string) string {
+	return strings.Replace(marketRulesFixture, `"plans":`, `"planModelLines":`+lines+`,"plans":`, 1)
+}
+
+func TestMarketCandidatesPreferNewerVersionsOfReviewedPlanLines(t *testing.T) {
+	rules := marketRulesWithPlanLines(`[{"provider":"home","models":["work-4","work-3","work-1","work-2"]}]`)
+	rules = strings.Replace(rules, `"plans": ["home"]`, `"plans": ["home","strange"]`, 1)
+	choice, err := chooseFrom(t, rules,
+		marketEntry("home", "today", 10, 50, ""),
+		marketEntry("home", "work-1", 1, 5, `,"releasedOn":"2026-01"`),
+		marketEntry("home", "work-2", 4, 5, `,"releasedOn":"2026-02"`),
+		marketEntry("home", "work-3", 3, 5, `,"releasedOn":"2026-03"`),
+		marketEntry("home", "work-4", 3, 5, `,"releasedOn":"2026-04-01"`),
+		marketEntry("home", "work-3-medical", 4, 5, `,"releasedOn":"2026-03"`),
+		marketEntry("known", "work-2", 4, 5, `,"releasedOn":"2026-02"`),
+		marketEntry("known", "work-4", 3, 5, `,"releasedOn":"2026-04-01"`),
+		marketEntry("strange", "work-2", 4, 5, `,"releasedOn":"2026-02"`),
+		marketEntry("strange", "work-4", 3, 5, `,"releasedOn":"2026-04-01"`),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"home/work-1", "home/work-4", "strange/work-4", "home/work-3-medical", "strange/work-2"}
+	if got := candidateNames(choice.Test); !slices.Equal(got, want) {
+		t.Errorf("wrong tests: got %v, want %v", got, want)
+	}
+	want = []string{"known/work-4", "known/work-2"}
+	if got := candidateNames(choice.Recommend); !slices.Equal(got, want) {
+		t.Errorf("wrong recommendations: got %v, want %v", got, want)
+	}
+	if len(choice.Rejected) != 0 {
+		t.Errorf("narrowing should only change the shortlist, rejected: %+v", choice.Rejected)
+	}
+}
+
+func TestMarketCandidatesKeepPlanVersionsWithoutClearEvidence(t *testing.T) {
+	const olderDate = `,"releasedOn":"2026-02"`
+	const newerDate = `,"releasedOn":"2026-03-01"`
+	rules := marketRulesWithPlanLines(`[{"provider":"home","models":["work-1","work-2"]}]`)
+	longPrice := `,"longPrices":[{"aboveTokens":99999,"prices":{"input":5,"output":5}}]`
+	both := []string{"home/work-1", "home/work-2"}
+	onlyOlder := []string{"home/work-1"}
+	for _, trial := range []struct {
+		name, rules, older, newer string
+		want                      []string
+	}{
+		{name: "line is unspecified", rules: marketRulesFixture, older: olderDate, newer: newerDate, want: both},
+		{
+			name:  "configured names are exact",
+			rules: marketRulesWithPlanLines(`[{"provider":"home","models":["work-1","work-2-other"]}]`),
+			older: olderDate, newer: newerDate, want: both,
+		},
+		{name: "older date unknown", rules: rules, newer: newerDate, want: both},
+		{name: "newer date unknown", rules: rules, older: olderDate, want: both},
+		{name: "date precision overlaps", rules: rules, older: olderDate, newer: `,"releasedOn":"2026-02-20"`, want: both},
+		{name: "same release date", rules: rules, older: olderDate, newer: olderDate, want: both},
+		{
+			name: "long requests make the newer version dearer", rules: rules,
+			older: olderDate, newer: newerDate + longPrice, want: both,
+		},
+		{
+			name: "newer has an unknown price for long requests", rules: rules, older: olderDate,
+			newer: newerDate + `,"longPrices":[{"aboveTokens":99999,"prices":{"output":5}}]`, want: onlyOlder,
+		},
+		{
+			name: "newer is retiring", rules: rules, older: olderDate,
+			newer: newerDate + `,"retireOn":"2027-01-31"`, want: onlyOlder,
+		},
+		{
+			name: "newer is on the avoid list", rules: strings.Replace(rules, `"refused"`, `"work-2"`, 1),
+			older: olderDate, newer: newerDate, want: onlyOlder,
+		},
+	} {
+		t.Run(trial.name, func(t *testing.T) {
+			choice, err := chooseFrom(t, trial.rules,
+				marketEntry("home", "today", 10, 50, ""),
+				marketEntry("home", "work-1", 3, 5, trial.older),
+				marketEntry("home", "work-2", 3, 5, trial.newer),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := candidateNames(choice.Test); !slices.Equal(got, trial.want) {
+				t.Errorf("wrong tests: got %v, want %v", got, trial.want)
+			}
+		})
+	}
+}
+
+func TestMarketCandidatesRefuseInvalidPlanModelLines(t *testing.T) {
+	for _, lines := range []string{
+		`[{"provider":"","models":["one","two"]}]`,
+		`[{"provider":"home","models":["one"]}]`,
+		`[{"provider":"home","models":["one"," two"]}]`,
+		`[{"provider":"home","models":["one","one"]}]`,
+		`[{"provider":"home","models":["one","two"]},{"provider":"home","models":["two","three"]}]`,
+	} {
+		rules := marketRulesWithPlanLines(lines)
+		_, err := chooseFrom(t, rules, marketEntry("home", "today", 10, 50, ""))
+		if err == nil || !strings.Contains(err.Error(), "planModelLines") {
+			t.Errorf("want an error about planModelLines for %s, got %v", lines, err)
+		}
+	}
+}
+
 // The rules ask for a context of 100,000 tokens, so a price that starts below that is what a task pays.
 func TestMarketCandidatesPayThePriceOfALongRequest(t *testing.T) {
 	long := func(above int, input float64) string {
