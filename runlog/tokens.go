@@ -75,13 +75,18 @@ type codexTurnKey struct{ thread, turn string }
 type CodexTokens struct {
 	used map[codexTurnKey]codexCounts
 	seen map[string]codexCounts
+	// partial are the turns with a report that left out its last call.
+	partial map[codexTurnKey]bool
 }
 
 // Read adds one thread/tokenUsage/updated notification.
 func (t *CodexTokens) Read(params json.RawMessage) {
 	var update struct {
 		ThreadID, TurnID string
-		TokenUsage       struct{ Total, Last codexCounts }
+		TokenUsage       struct {
+			Total codexCounts
+			Last  *codexCounts
+		}
 	}
 	if json.Unmarshal(params, &update) != nil || update.ThreadID == "" {
 		return
@@ -92,10 +97,14 @@ func (t *CodexTokens) Read(params json.RawMessage) {
 		return
 	}
 	if t.used == nil {
-		t.used, t.seen = map[codexTurnKey]codexCounts{}, map[string]codexCounts{}
+		t.used, t.seen, t.partial = map[codexTurnKey]codexCounts{}, map[string]codexCounts{}, map[codexTurnKey]bool{}
 	}
 	t.seen[update.ThreadID] = total
 	key := codexTurnKey{update.ThreadID, update.TurnID}
+	if last == nil {
+		t.partial[key] = true
+		return
+	}
 	sum := t.used[key]
 	sum.InputTokens += last.InputTokens
 	sum.CachedInputTokens += last.CachedInputTokens
@@ -109,10 +118,21 @@ func (t *CodexTokens) Read(params json.RawMessage) {
 // cheaper than it was. A resumed root thread reports its earlier turn first, which
 // is left out.
 func (t *CodexTokens) Sum(root, turn string, children []string) *Tokens {
+	ours := func(key codexTurnKey) bool {
+		if key.thread == root {
+			return key.turn == turn
+		}
+		return slices.Contains(children, key.thread)
+	}
+	for key := range t.partial {
+		if ours(key) {
+			return nil
+		}
+	}
 	var sum codexCounts
 	counted := map[string]bool{}
 	for key, used := range t.used {
-		if key.thread == root && key.turn != turn {
+		if !ours(key) {
 			continue
 		}
 		counted[key.thread] = true
