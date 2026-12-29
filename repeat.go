@@ -142,6 +142,8 @@ func (c *config) compare(out io.Writer, tasks []cascade.Task) error {
 			}
 			if s.Unknown != "" {
 				worth, cheaper = "?", "?"
+			} else if i > 0 && sides[0].Unknown != "" {
+				cheaper = "?"
 			}
 			_, _ = fmt.Fprintf(table, "%s\t%d\t%d\t%s\t%s\t%s\t%s\t%d\t%d\t%s\n", s.Option.Name, s.Finished, s.Accepted, won, lost, worth, cheaper, s.Unmeasured, s.Again, steps(s.Option.Steps))
 		}
