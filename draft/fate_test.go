@@ -1,6 +1,7 @@
 package draft
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -70,6 +71,10 @@ func TestAuditedRepairs(t *testing.T) {
 				if err != nil || got != check.want {
 					t.Fatalf("got %q and error %v, want %q", got, err, check.want)
 				}
+				compared, err := g.CompareFate(t.Context(), d, audited.Merged.AddDate(0, 0, 7))
+				if err != nil || compared != sameFates(check.want) {
+					t.Fatalf("compared %+v and error %v, want two %q verdicts", compared, err, check.want)
+				}
 			})
 		}
 	}
@@ -113,16 +118,68 @@ func TestAuditedKeptChanges(t *testing.T) {
 			defer server.Close()
 			g := &GitHub{URL: server.URL, HTTP: server.Client(), Token: func(context.Context) (string, error) { return "t", nil }}
 			d := records.Draft{Pull: pull, Task: fmt.Sprintf("%s#%d", audited.Repository, audited.Issue)}
-			got, err := g.Fate(t.Context(), d, audited.MergedAt.AddDate(0, 0, 7))
-			if err != nil || got != records.Kept {
+			got, err := g.CompareFate(t.Context(), d, audited.MergedAt.AddDate(0, 0, 7))
+			if err != nil || got != sameFates(records.Kept) {
 				t.Fatalf("at seven days got %q and error %v, want kept", got, err)
 			}
 			d.Kept = true
-			got, err = g.Fate(t.Context(), d, audited.MergedAt.AddDate(0, 0, 30))
-			if err != nil || got != records.Kept {
+			got, err = g.CompareFate(t.Context(), d, audited.MergedAt.AddDate(0, 0, 30))
+			if err != nil || got != sameFates(records.Kept) {
 				t.Fatalf("at thirty days got %q and error %v, want kept", got, err)
 			}
 		})
+	}
+}
+
+// Replay the two confirmed regressions reported as Bugs in monorepo#4838.
+func TestAuditedBugReports(t *testing.T) {
+	const repo = "devantler-tech/ksail"
+	for _, audited := range []struct {
+		pull, bug       int
+		merged, created string
+	}{
+		{9098, 9136, "2026-12-25T03:47:21Z", "2026-12-25T04:15:11Z"},
+		{9099, 9140, "2026-12-25T04:24:37Z", "2026-12-25T04:56:01Z"},
+	} {
+		merged, err := time.Parse(time.RFC3339, audited.merged)
+		if err != nil {
+			t.Fatal(err)
+		}
+		shortReference := fmt.Sprintf("#%d", audited.pull)
+		for _, tc := range []struct {
+			name, body, repository, issueType, created, referenced, edited string
+			want                                                           records.Fate
+		}{
+			{name: "audited", body: shortReference + " introduced this behavior", want: records.Repaired},
+			{name: "full link", body: fmt.Sprintf("https://github.com/%s/pull/%d", repo, audited.pull), want: records.Repaired},
+			{name: "comment only", body: "No reference here", want: records.Kept},
+			{name: "other issue type", body: shortReference, issueType: "Task", want: records.Kept},
+			{name: "foreign bug", body: shortReference, repository: "devantler-tech/kturbine", want: records.Kept},
+			{name: "foreign reference", body: "devantler-tech/kturbine" + shortReference, want: records.Kept},
+			{name: "different number", body: shortReference + "0", want: records.Kept},
+			{name: "before merge", body: shortReference, created: "2026-12-24T05:00:00Z", want: records.Kept},
+			{name: "outside window", body: shortReference, created: "2027-01-03T05:00:00Z", want: records.Kept},
+			{name: "late reference", body: shortReference, referenced: "2027-01-03T05:00:00Z", want: records.Kept},
+			{name: "late body edit", body: shortReference, edited: "2027-01-03T05:00:00Z", want: records.Kept},
+		} {
+			t.Run(fmt.Sprintf("%d/%s", audited.bug, tc.name), func(t *testing.T) {
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					created := cmp.Or(tc.created, audited.created)
+					_, _ = fmt.Fprintf(w, `{"data":{"repository":{"nameWithOwner":%q,"issue":{},"pullRequest":{
+					"state":"MERGED","mergedAt":%q,"timelineItems":{"nodes":[{"referencedAt":%q,"source":{
+					"body":%q,"createdAt":%q,"lastEditedAt":%q,"issueType":{"name":%q},"repository":{"nameWithOwner":%q}}}]}}}}}`,
+						repo, audited.merged, cmp.Or(tc.referenced, created), tc.body, created, cmp.Or(tc.edited, created),
+						cmp.Or(tc.issueType, "Bug"), cmp.Or(tc.repository, repo))
+				}))
+				defer server.Close()
+				g := &GitHub{URL: server.URL, HTTP: server.Client(), Token: func(context.Context) (string, error) { return "t", nil }}
+				d := records.Draft{Pull: fmt.Sprintf("%s#%d", repo, audited.pull), Task: repo + "#1"}
+				got, err := g.CompareFate(t.Context(), d, merged.Add(firstLook))
+				if err != nil || got.Current != records.Kept || got.Preview != tc.want {
+					t.Fatalf("got %+v and error %v, want kept then %s", got, err, tc.want)
+				}
+			})
+		}
 	}
 }
 
@@ -167,7 +224,7 @@ func TestWhatBecameOfADraft(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				raw, _ := io.ReadAll(r.Body)
-				if !strings.Contains(string(raw), `"variables":{"issue":7,"name":"r","owner":"o","pull":9}`) {
+				if !strings.Contains(string(raw), `"variables":{"issue":7,"name":"r","owner":"o","preview":false,"pull":9}`) {
 					t.Errorf("asked %s", raw)
 				}
 				at := `"` + stamp(0) + `"`

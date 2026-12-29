@@ -58,6 +58,7 @@ kturbine -config <settings>                    # only finishes what the last sta
 kturbine -config <settings> -task <task>       # one task; shows the finished change
 kturbine -config <settings> -task <task> -draft   # and opens the draft
 kturbine -config <settings> -judge             # records what became of the drafts
+kturbine -config <settings> -judge-preview     # compares verdicts on due drafts without saving them
 kturbine -config <settings> -report            # prints what an accepted result costs with each option
 kturbine -config <settings> -repeat <list>     # tries merged changes again with every option
 kturbine -config <settings> -report -repeat <list>   # prints what those tries show
@@ -171,6 +172,10 @@ due gets no verdict. If GitHub can't be read, nothing is recorded for that draft
 A draft counts as repaired if its issue was opened again, or if a merged pull request in the same repository names the draft or
 its issue and its title starts with `fix` or `revert`. A repair that names neither is not seen. While the engine works, the
 records are locked and the command fails.
+
+`-judge-preview` compares the current rule with the candidate on the same due drafts. The candidate also counts a new Bug in
+the same repository if its description names the pull request within the review window. The preview reads the ledger and
+GitHub and prints the two rule versions and their verdicts. It writes no verdicts. Its output belongs in the private store.
 
 ## Which option a task gets
 

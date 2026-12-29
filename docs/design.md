@@ -234,7 +234,9 @@ The first [audit fixtures](../draft/testdata/repair-audit.json) replay confirmed
 [devantler-tech/monorepo#4838](https://github.com/devantler-tech/monorepo/issues/4838#issuecomment-8146621158).
 The tests also move each repair outside the seven-day window to check that it leaves the original verdict alone.
 The [kept fixtures](../draft/testdata/kept-audit.json) replay two changes checked against their public histories
-at seven and thirty days. Confirmed regressions reported through Bug issues still need fixtures.
+at seven and thirty days. The candidate rule's Bug fixtures replay two regressions explicitly linked to their changes
+by a same-repository Bug published inside the first window. The Bug and its reference must both appear inside the window,
+and the latest edit must be no later than its end. A reference only in a comment cannot supply that evidence.
 
 **When the measure fails.** Few failures, or none, are no reason to skip the second look: the accepted results decide. If the
 second look finds more than 2 wrong verdicts among the 10 accepted results, if it is missing, or if it is older than 60 results,
@@ -248,6 +250,8 @@ verdict gets better, the switch waits until the reason is known.
 - Newly recorded draft verdicts carry the judge's rule version. Earlier verdicts have no recorded version. A new version runs
   beside the old one on the same results. It takes over only if it makes fewer mistakes on the known cases and on the results
   that were read again.
+- `-judge-preview` shows both rule versions for the due drafts without recording a verdict. The independent second look
+  supplies the expected results before the candidate can take over.
 - Then the last results are judged again with the new version. A switch it wouldn't have made is tested again.
 - The measure never changes during a comparison, and never together with an option.
 - A minimum, such as 24 of 30, can go up with a reviewed change. It goes down only when the maintainer says so.
