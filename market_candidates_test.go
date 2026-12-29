@@ -375,3 +375,47 @@ func TestMarketCandidatesWarnAboutALevelInUse(t *testing.T) {
 		}
 	}
 }
+
+func TestMarketCandidatesRejectIncompleteRules(t *testing.T) {
+	for name, rules := range map[string]string{
+		"null usage":     strings.Replace(marketRulesFixture, `"cached":1000`, `"cached":null`, 1),
+		"empty plan":     strings.Replace(marketRulesFixture, `["home"]`, `[""]`, 1),
+		"blank reviewed": strings.Replace(marketRulesFixture, `["known"]`, `[" known"]`, 1),
+		"empty level":    strings.Replace(marketRulesFixture, `"model":"today"`, `"model":"today","levels":[""]`, 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := chooseFrom(t, rules, marketEntry("home", "today", 1, 1, "")); err == nil {
+				t.Error("accepted incomplete comparison rules")
+			}
+		})
+	}
+}
+
+func TestMarketCandidatesCannotUseOverflowingReference(t *testing.T) {
+	_, err := chooseFrom(t, marketRulesFixture,
+		marketEntry("home", "today", 1e308, 1, ""),
+		marketEntry("home", "other", 1, 1, ""))
+	if err == nil {
+		t.Error("a cost outside the numeric range made every alternative look cheaper")
+	}
+}
+
+func TestMarketCandidatesRankByCostWhenRatiosRoundToZero(t *testing.T) {
+	choice, err := chooseFrom(t, marketRulesFixture,
+		marketEntry("home", "today", 1e300, 1, ""),
+		marketEntry("home", "a", 1e-100, 1e-100, ""),
+		marketEntry("home", "b", 1e-101, 1e-101, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := candidateNames(choice.Test); !slices.Equal(got, []string{"home/b", "home/a"}) {
+		t.Errorf("expected the cheaper model first, got %v", got)
+	}
+}
+
+func TestMarketCandidatesNameIncompleteRules(t *testing.T) {
+	path := writeMarketFixture(t, t.TempDir(), "empty-rules.json", "{}")
+	if _, err := readMarketRules(path); err == nil || !strings.Contains(err.Error(), path) {
+		t.Errorf("expected a message identifying the incomplete rules file: %v", err)
+	}
+}
