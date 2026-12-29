@@ -16,9 +16,12 @@ type stateEntry struct {
 	sum       [sha256.Size]byte
 }
 
-// WriteReconciledArchive creates a candidate beside the live archive. A later
-// harness integration must retain the save lease through validation and upload.
-func WriteReconciledArchive(baseline, proposedDir, latestDir, destination string) (err error) {
+// WriteReconciledArchive creates a candidate beside the live archive.
+func WriteReconciledArchive(baseline, proposedDir, latestDir, destination string) error {
+	return writeReconciledArchive(baseline, proposedDir, latestDir, destination, io.Discard)
+}
+
+func writeReconciledArchive(baseline, proposedDir, latestDir, destination string, digest io.Writer) (err error) {
 	before, err := snapshot(baseline)
 	if err != nil {
 		return err
@@ -59,7 +62,7 @@ func WriteReconciledArchive(baseline, proposedDir, latestDir, destination string
 	if err != nil {
 		return err
 	}
-	writer := tar.NewWriter(file)
+	writer := tar.NewWriter(io.MultiWriter(file, digest))
 	defer func() {
 		err = errors.Join(err, writer.Close(), file.Close())
 		if err != nil {
