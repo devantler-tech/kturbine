@@ -1,10 +1,14 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -63,5 +67,39 @@ func TestWhatBecameOfTheDrafts(t *testing.T) {
 	}
 	if _, err := b.start(t, "-judge", "-task", b.file(t, "task", good)); err == nil || b.asked != 0 {
 		t.Fatalf("it took a task: %v", err)
+	}
+}
+
+func TestJudgeSampleReadsOnly(t *testing.T) {
+	t.Parallel()
+
+	var ledger strings.Builder
+	for number := 1; number <= 30; number++ {
+		fate := "kept"
+		if number > 15 {
+			fate = "closed"
+		}
+		fmt.Fprintf(&ledger, "{\"run\":{\"task\":\"o/r#%d\",\"outcome\":\"accepted\",\"pull\":\"o/r#%d\"}}\n", number+100, number)
+		fmt.Fprintf(&ledger, "{\"verdict\":{\"time\":\"2026-01-08T00:00:00Z\",\"pull\":\"o/r#%d\",\"fate\":%q}}\n", number, fate)
+	}
+	path := filepath.Join(t.TempDir(), "records")
+	if err := os.WriteFile(path, []byte(ledger.String()), 0o400); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := command(t.Context(), []string{"judge-sample", "-records", path, "-batch", "1"}, &out, nil); err != nil {
+		t.Fatal(err)
+	}
+	var pulls []string
+	if err := json.Unmarshal(out.Bytes(), &pulls); err != nil || len(pulls) != 20 {
+		t.Fatalf("want 20 pull references, got %q (%v)", out.Bytes(), err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || string(got) != ledger.String() {
+		t.Fatalf("the records changed: %v", err)
+	}
+	out.Reset()
+	if err := command(t.Context(), []string{"judge-sample", "-records", path, "-batch", "2"}, &out, nil); err == nil || out.Len() != 0 {
+		t.Fatalf("an incomplete batch printed %q with error %v", out.Bytes(), err)
 	}
 }

@@ -64,6 +64,7 @@ kturbine -config <settings> -task <task>       # one task; shows the finished ch
 kturbine -config <settings> -task <task> -draft   # and opens the draft
 kturbine -config <settings> -judge             # records what became of the drafts
 kturbine -config <settings> -judge-preview     # compares verdicts on due drafts without saving them
+kturbine judge-sample -records <records> -batch 1 > review-sample.json
 kturbine -config <settings> -report            # prints what an accepted result costs with each option
 kturbine -config <settings> -repeat <list>     # tries merged changes again with every option
 kturbine -config <settings> -report -repeat <list>   # prints what those tries show
@@ -189,6 +190,13 @@ records are locked and the command fails.
 `-judge-preview` compares the current rule with the candidate on the same due drafts. The candidate also counts a new Bug in
 the same repository if its description names the pull request within the review window. The preview reads the ledger and
 GitHub and prints the two rule versions and their verdicts. It writes no verdicts. Its output belongs in the private store.
+
+`judge-sample` prepares a second look from 30 first draft verdicts at a time in the order they were recorded.
+Batch numbers start at 1. Each complete batch samples up to ten kept drafts and ten repaired or closed drafts,
+then mixes them. The JSON array gives the reviewer only pull request references. Run it on a copy in the private
+store and check the references can be shared with the reviewer. Asking another provider and recording its
+independent review are separate steps. The command only reads the records file and repeats the same selection
+for a batch even after more verdicts are recorded.
 
 ## Which option a task gets
 
