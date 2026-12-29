@@ -147,8 +147,8 @@ func (g *GitHub) readFates(ctx context.Context, d records.Draft, now time.Time, 
 	}
 	if preview {
 		repo := regexp.QuoteMeta(r.NameWithOwner)
-		reference := regexp.MustCompile(`(?i)(^|[^[:alnum:]_./-])((` + repo + `)?#|https://github\.com/` + repo +
-			`/pull/)` + strconv.Itoa(number) + `([^[:alnum:]_]|$)`)
+		reference := regexp.MustCompile(`(?i)(^|[^a-z0-9_./-])((` + repo + `)?#|https://github\.com/` + repo +
+			`/pull/)` + strconv.Itoa(number) + `([^a-z0-9_]|$)`)
 		for _, event := range p.TimelineItems.Nodes {
 			source := event.Source
 			if source.IssueType.Name == "Bug" && source.Repository.NameWithOwner == r.NameWithOwner && within(source.CreatedAt) && reference.MatchString(source.Body) {
