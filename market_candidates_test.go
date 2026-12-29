@@ -88,7 +88,7 @@ func TestMarketCandidatesRecommendOneSellerPerCanonicalModel(t *testing.T) {
 	rules := strings.Replace(marketRulesFixture, `"reviewed": ["known"]`, `"reviewed": ["known","seller"]`, 1)
 	rules = strings.Replace(rules, `"known":["cached","written"]`, `"known":["cached","written"],"seller":["cached","written"],"maker":["cached","written"]`, 1)
 	const shared = `,"canonicalModelId":"maker/shared"`
-	const onlyUnreviewed = `,"canonicalModelId":"maker/unreviewed"`
+	const withoutReview = `,"canonicalModelId":"maker/second"`
 	choice, err := chooseFrom(t, rules,
 		marketEntry("home", "today", 10, 50, ""),
 		marketEntry("home", "test-shared", 4, 5, shared),
@@ -96,8 +96,8 @@ func TestMarketCandidatesRecommendOneSellerPerCanonicalModel(t *testing.T) {
 		marketEntry("known", "regional", 4, 5, shared),
 		marketEntry("seller", "included", 2, 5, shared),
 		marketEntry("strange", "cheapest", 1, 5, shared),
-		marketEntry("maker", "direct", 3, 5, onlyUnreviewed),
-		marketEntry("strange", "resale", 1, 5, onlyUnreviewed),
+		marketEntry("maker", "direct", 3, 5, withoutReview),
+		marketEntry("strange", "resale", 1, 5, withoutReview),
 		marketEntry("strange", "regional", 1, 5, ""),
 		marketEntry("known", "different", 1, 5, `,"canonicalModelId":"other/shared"`),
 		marketEntry("known", "bare", 1, 5, `,"canonicalModelId":"bare"`),
@@ -117,7 +117,7 @@ func TestMarketCandidatesRecommendOneSellerPerCanonicalModel(t *testing.T) {
 		t.Errorf("the chosen reviewed seller should only need access: %v", got)
 	}
 	if got := choice.Recommend[5].Needs; len(got) != 2 {
-		t.Errorf("the unreviewed maker still needs access and a review: %v", got)
+		t.Errorf("the maker still needs access and a review: %v", got)
 	}
 }
 
