@@ -78,6 +78,24 @@ func Create(path string) error {
 // Open reads the ledger. A ledger that is missing, in use or cannot be read
 // completely is an error: the engine must not guess what it has spent.
 func Open(path, stopFile string, limits Limits, now func() time.Time) (*Ledger, error) {
+	ledger, err := openLedger(path, stopFile, limits, now)
+	if err != nil {
+		return nil, err
+	}
+	// A paid call may still have been in flight at midnight. Without its
+	// receipt, charge the full reservation on recovery, once. This replaces
+	// the reservation exactly as a normal settlement does.
+	for id, c := range ledger.charges {
+		if !c.settled {
+			if err := ledger.Settle(id, c.amount); err != nil {
+				return nil, errors.Join(fmt.Errorf("settle interrupted call %d: %w", id, err), ledger.Close())
+			}
+		}
+	}
+	return ledger, nil
+}
+
+func openLedger(path, stopFile string, limits Limits, now func() time.Time) (*Ledger, error) {
 	file, err := os.OpenFile(path, os.O_RDWR|os.O_APPEND, 0)
 	if err != nil {
 		return nil, fmt.Errorf("open ledger: %w", err)
@@ -93,7 +111,7 @@ func Open(path, stopFile string, limits Limits, now func() time.Time) (*Ledger, 
 	}
 	if err := ledger.load(); err != nil {
 		_ = file.Close()
-		return nil, err
+		return nil, fmt.Errorf("check the ledger at %s before restarting: %w", path, err)
 	}
 	return ledger, nil
 }
@@ -106,7 +124,7 @@ func (l *Ledger) load() error {
 			return nil
 		}
 		if err != nil {
-			return fmt.Errorf("ledger line %d is incomplete: %w", line, err)
+			return fmt.Errorf("ledger line %d is incomplete. Keep the original and restore the complete history: %w", line, err)
 		}
 		var e entry
 		if err := json.Unmarshal(raw, &e); err != nil {
@@ -155,7 +173,16 @@ func (l *Ledger) append(e entry) error {
 	if err != nil {
 		return err
 	}
-	if _, err := l.file.Write(append(raw, '\n')); err != nil {
+	before, err := l.file.Stat()
+	if err != nil {
+		return err
+	}
+	if n, err := l.file.Write(append(raw, '\n')); err != nil {
+		// Under the exclusive lock only our own short write can follow this
+		// offset. Never trim an unexplained tail found on startup.
+		if n > 0 {
+			return errors.Join(err, l.file.Truncate(before.Size()), l.file.Sync())
+		}
 		return err
 	}
 	return l.file.Sync()
@@ -166,8 +193,7 @@ type Totals struct {
 	Month, Day, Run Micro
 }
 
-func (l *Ledger) totals(run string) Totals {
-	now := l.now().UTC()
+func (l *Ledger) totals(run string, now time.Time) Totals {
 	var t Totals
 	for _, c := range l.charges {
 		at := c.at.UTC()
@@ -188,7 +214,7 @@ func (l *Ledger) totals(run string) Totals {
 func (l *Ledger) Totals(run string) Totals {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.totals(run)
+	return l.totals(run, l.now().UTC())
 }
 
 // stopped reports whether the stop switch is on. Only a clear "it is not
@@ -212,16 +238,17 @@ func (l *Ledger) stopped() error {
 func (l *Ledger) Check() error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.check()
+	return l.check(l.now().UTC())
 }
 
-func (l *Ledger) check() error {
+func (l *Ledger) check(now time.Time) error {
 	if l.broken != nil {
 		return fmt.Errorf("%w: the ledger failed earlier: %w", ErrDenied, l.broken)
 	}
 	// A clock that was set back would hide what is already spent.
-	if l.now().Before(l.last.Add(-time.Minute)) {
-		return fmt.Errorf("%w: the clock is behind the ledger", ErrDenied)
+	// Tolerate small corrections only within the same UTC accounting day.
+	if now.Before(l.last.Add(-time.Minute)) || now.Before(l.last.Truncate(24*time.Hour)) {
+		return fmt.Errorf("%w: the clock is behind the ledger. Check the system time before restarting", ErrDenied)
 	}
 	return l.stopped()
 }
@@ -230,13 +257,15 @@ func (l *Ledger) check() error {
 func (l *Ledger) Reserve(run, lane string, amount Micro) (int64, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if err := l.check(); err != nil {
+	// Check, compare totals and date the reservation with one reading.
+	now := l.now().UTC()
+	if err := l.check(now); err != nil {
 		return 0, err
 	}
 	if run == "" || amount <= 0 {
 		return 0, fmt.Errorf("%w: a reservation needs a run and an amount", ErrDenied)
 	}
-	t := l.totals(run)
+	t := l.totals(run, now)
 	for _, limit := range []struct {
 		name      string
 		used, max Micro
@@ -247,7 +276,7 @@ func (l *Ledger) Reserve(run, lane string, amount Micro) (int64, error) {
 				ErrDenied, limit.name, limit.max, limit.used, amount)
 		}
 	}
-	e := entry{Time: l.now().UTC(), Kind: "reserve", ID: l.next, Run: run, Lane: lane, Amount: amount}
+	e := entry{Time: now, Kind: "reserve", ID: l.next, Run: run, Lane: lane, Amount: amount}
 	if err := l.append(e); err != nil {
 		l.broken = err
 		return 0, fmt.Errorf("%w: ledger write: %w", ErrDenied, err)
@@ -258,6 +287,10 @@ func (l *Ledger) Reserve(run, lane string, amount Micro) (int64, error) {
 // Settle replaces a reservation with the real cost. When that cannot be recorded,
 // or is more than was reserved, no further call is allowed.
 func (l *Ledger) Settle(id int64, amount Micro) error {
+	return l.settle(id, amount, false)
+}
+
+func (l *Ledger) settle(id int64, amount Micro, atStart bool) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.broken != nil {
@@ -267,7 +300,15 @@ func (l *Ledger) Settle(id int64, amount Micro) error {
 	if !exists || c.settled || amount < 0 {
 		return fmt.Errorf("settlement %d is not valid", id)
 	}
-	e := entry{Time: l.now().UTC(), Kind: "settle", ID: id, Run: c.run, Amount: amount}
+	// Even a call finishing during a rollback must stay in the latest
+	// accounting period we have already seen.
+	now := l.now().UTC()
+	if atStart {
+		now = c.at
+	} else if now.Before(l.last) {
+		now = l.last
+	}
+	e := entry{Time: now, Kind: "settle", ID: id, Run: c.run, Amount: amount}
 	if err := l.append(e); err != nil {
 		l.broken = err
 		return fmt.Errorf("ledger write: %w", err)

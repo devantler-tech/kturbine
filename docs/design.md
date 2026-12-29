@@ -313,6 +313,10 @@ Subscriptions come first, then paid calls up to the limit, then stop. There are 
 3. **Doubt means stop:** a missing price, ledger or stop switch, a clock set back, or a call dearer than its reservation.
 4. **Stop switch:** one setting stops new tasks and paid calls.
 
+A subscription run counts on its UTC start day. A paid call counts when it ends. If a restart finds a reservation without
+a receipt, it charges the full amount once on recovery. A clock set back across midnight stops new work.
+If the ledger cannot be read, keep the original and restore the complete history before restarting. Never start with an empty file.
+
 How the meter counts:
 
 - Every call has to fit at its worst case into what the task has left. So a limit is about what could be spent, not what is.

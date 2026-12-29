@@ -142,6 +142,11 @@ func TestADamagedLedgerDoesNotOpen(t *testing.T) {
 			}
 			if _, err := Open(path, path+".stop", Limits{100, 100, 100}, time.Now); err == nil {
 				t.Fatal("want an error")
+			} else if name == "cut off" && !strings.Contains(err.Error(), "restore") {
+				t.Errorf("no recovery advice: %v", err)
+			}
+			if data, err := os.ReadFile(path); err != nil || string(data) != body {
+				t.Fatal("damaged ledger was changed")
 			}
 		})
 	}
