@@ -42,7 +42,7 @@ repositories, scripts and agents, and other set-ups need changes in the code.
   Platform repository, and nothing here uses it yet.
 - `main.go`: the program that joins the parts, and runs the meter when a lane costs money per call.
 - `network`: shows in a throwaway cluster that a paid agent reaches its model through the meter only, and that an agent that repeats
-  merged changes can't look the answer up. `rules.yaml` has the network rules both need.
+  merged changes can't look the answer up. It also shows that a name fails at once in a check. `rules.yaml` has the network rules both need.
 - `trial`: the whole engine with scripted providers and `go test` as the checks. It costs nothing.
 
 ## Use
@@ -305,7 +305,8 @@ second runs the checks and may reach only the engine's file server, where every 
 - a network rule for Pods with the label `kturbine/step: check`: the engine's file server only, and no names
   (DNS). Before the checks start, the Pod tries the Kubernetes API, two addresses on the
   internet and a name. If one answers, nothing runs. It does not notice an open address that only your network has,
-  or a resolver that does not know that name. The first rule is not tested;
+  or a resolver that does not know that name. The first rule is not tested. The checks
+  themselves get a name server address where nobody listens, so a lookup in a test fails at once, as in Docker;
 - a role for the engine there: create, get, list, delete and deletecollection on `pods`, get on `pods/log`;
 - a limit on processes per Pod (`podPidsLimit`) on its nodes. A Pod cannot set one itself;
 - a quota, which also covers a second engine by mistake. `atOnce` bounds one engine.
