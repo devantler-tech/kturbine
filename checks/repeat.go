@@ -95,6 +95,8 @@ func (g *Gate) Download(ctx context.Context, r cascade.Repeat, merged *work.Work
 	if err != nil {
 		return err
 	}
+	// The agent receiving a repeat can use BusyBox even when fetch uses GNU tar.
+	plan.Fetch += "\n" + writableDirs
 	if g.Cluster != nil {
 		dir, done, err := g.Cluster.place(ctx, files)
 		if err != nil {

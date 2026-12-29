@@ -64,11 +64,19 @@ const (
 	patience = 5
 )
 
+// BusyBox tar sets the directory mode before writing its children.
+// The fetch and check Pods use the same image. GNU tar needs no workaround.
+const writableDirs = `find "$HOME" -type d ! -perm -200 -exec chmod u+w {} +`
+
 const fetchScript = `mkdir "$HOME"
 curl -fsS -o /tmp/source "$KTURBINE_SOURCE"
 tar -xf /tmp/source -C /work
 rm /tmp/source
 sh -ec "$KTURBINE_FETCH"
+case "$(tar --version 2>&1)" in
+  *"GNU tar"*) ;;
+  *) ` + writableDirs + ` ;;
+esac
 tar -cf /tmp/home -C "$HOME" .
 curl -fsS -T /tmp/home "$KTURBINE_HOME"`
 
@@ -160,7 +168,7 @@ func (c *Cluster) run(ctx context.Context, plan Plan, files []byte, home string)
 	case end.code > 0 && end.reason == "Error" && !unjudged[end.code] && !machine.MatchString(end.said):
 		return false, end.said, nil
 	}
-	return false, "", fmt.Errorf("the checks did not run to their end: %d %s: %s", end.code, end.reason, end.said)
+	return false, "", fmt.Errorf("the checks did not run to their end. Check the Pod status, memory and disk before retrying: %d %s: %s", end.code, end.reason, end.said)
 }
 
 // unjudged are exit codes of something else than a check: the program could not start, it
@@ -221,7 +229,7 @@ type containerStatus struct {
 	State struct {
 		Running    *struct{}
 		Terminated *struct {
-			ExitCode int
+			ExitCode *int
 			Reason   string
 		}
 	}
@@ -288,15 +296,30 @@ func (c *Cluster) pod(ctx context.Context, step string, life time.Duration, befo
 			return end, errors.New("the Pod is being removed by somebody else")
 		}
 		for _, first := range now.Status.InitContainerStatuses {
-			if done := first.State.Terminated; done != nil && done.ExitCode != 0 {
+			done := first.State.Terminated
+			if done == nil {
+				continue
+			}
+			if done.ExitCode == nil {
+				return end, errors.New("unpack ended without an exit code. Check the Pod status")
+			}
+			if *done.ExitCode != 0 {
 				said, _ := c.said(ctx, name, "unpack")
-				return end, fmt.Errorf("unpack ended with %d: %s", done.ExitCode, said)
+				return end, fmt.Errorf("unpack ended with %d: %s", *done.ExitCode, said)
 			}
 		}
 		for _, main := range now.Status.ContainerStatuses {
 			if done := main.State.Terminated; done != nil && now.Status.Reason == "" {
-				said, _ := c.said(ctx, name, step)
-				return ending{code: done.ExitCode, reason: done.Reason, said: said}, nil
+				if done.ExitCode == nil {
+					return end, fmt.Errorf("%s ended without an exit code. Check the Pod status", step)
+				}
+				// A nonzero exit alone cannot distinguish a bad patch from a
+				// compiler killed by the machine or a disk that filled up.
+				said, err := c.said(ctx, name, step)
+				if err != nil && *done.ExitCode != 0 {
+					return end, fmt.Errorf("%s ended with %d %s. Check access to the Pod log: %w", step, *done.ExitCode, done.Reason, err)
+				}
+				return ending{code: *done.ExitCode, reason: done.Reason, said: said}, nil
 			}
 			if main.State.Running != nil && since.IsZero() {
 				since = time.Now()
@@ -384,10 +407,17 @@ func (c *Cluster) clean(ctx context.Context) error {
 		return err
 	}
 	return c.gone(ctx, func(ctx context.Context) (bool, error) {
-		raw, _, err := c.call(ctx, http.MethodGet, "pods?limit=1&"+which, nil)
-		var left struct{ Items []struct{} }
+		// Read all matching Pods. An empty partial page proves nothing.
+		raw, _, err := c.call(ctx, http.MethodGet, "pods?"+which, nil)
+		var left struct {
+			Items    []struct{}
+			Metadata struct{ Continue string }
+		}
 		if err == nil {
 			err = json.Unmarshal(raw, &left)
+		}
+		if err == nil && (left.Items == nil || left.Metadata.Continue != "") {
+			err = errors.New("incomplete list of check Pods")
 		}
 		return len(left.Items) == 0, err
 	})

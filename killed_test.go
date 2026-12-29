@@ -37,7 +37,8 @@ type podAPI struct {
 	mu      sync.Mutex
 	pods    map[string]string // the step of each Pod
 	leaving bool
-	checks  chan struct{} // gets a value when a check is seen running
+	onFetch bool
+	checks  chan struct{} // the engine can be stopped when the requested worker has started
 }
 
 func (a *podAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -75,6 +76,9 @@ func (a *podAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		a.pods[pod.Metadata.Name] = step
+		if a.onFetch && step == "fetch" {
+			a.checks <- struct{}{}
+		}
 	case r.Method == http.MethodDelete && name == "": // the Pods take a moment to end
 		if r.URL.Query().Get("labelSelector") != "kturbine/step" {
 			http.Error(w, "that would remove other Pods too", http.StatusBadRequest)
@@ -172,11 +176,11 @@ func (b *bench) kill(t *testing.T, seen <-chan struct{}) {
 // A killed engine cannot tidy up, so the next start has to: first the session or the
 // Pods, then the task. What the killed run used stays counted.
 func TestAfterAHardStop(t *testing.T) {
-	for _, during := range []string{"session", "check"} {
+	for _, during := range []string{"session", "fetch", "check"} {
 		t.Run(during, func(t *testing.T) {
 			b := newBench(t)
 			docker := b.config["checks"]
-			api := &podAPI{b: b, pods: map[string]string{}, checks: make(chan struct{}, 1)}
+			api := &podAPI{b: b, onFetch: during == "fetch", pods: map[string]string{}, checks: make(chan struct{}, 1)}
 			server := httptest.NewTLSServer(api)
 			t.Cleanup(server.Close)
 			at, err := url.Parse(server.URL)
@@ -211,7 +215,7 @@ func TestAfterAHardStop(t *testing.T) {
 			task := b.file(t, "task", good)
 
 			b.kill(t, seen)
-			if left := api.left(); (during == "check") != (left == 1) {
+			if left := api.left(); (during != "session") != (left == 1) {
 				t.Fatalf("the kill left %d Pods", left)
 			}
 			if got := b.read("claimed"); strings.Contains(got, "retire") {
@@ -221,7 +225,7 @@ func TestAfterAHardStop(t *testing.T) {
 			if _, err := b.start(t); err != nil {
 				t.Fatal(err)
 			}
-			first := map[string]string{"session": "session-over", "check": "pods-gone"}[during]
+			first := map[string]string{"session": "session-over", "fetch": "pods-gone", "check": "pods-gone"}[during]
 			if got := b.read("claimed"); api.left() != 0 || !strings.Contains(got, first) || strings.Index(got, first) > strings.Index(got, "retire") {
 				t.Fatalf("%d Pods left, and in this order: %s", api.left(), got)
 			}
@@ -231,6 +235,16 @@ func TestAfterAHardStop(t *testing.T) {
 			for _, dir := range []string{"claims", "notes", "work"} {
 				if left, _ := filepath.Glob(b.path("state/" + dir + "/*")); len(left) != 0 {
 					t.Fatalf("left behind: %v", left)
+				}
+			}
+
+			if during != "session" {
+				if _, err := b.start(t); err != nil {
+					t.Fatal(err)
+				}
+				checkWorkerRecovery(t, b)
+				if files, err := os.ReadDir(b.path("files/kturbine-checks")); err != nil || len(files) != 0 {
+					t.Fatalf("check files: %v %v", files, err)
 				}
 			}
 

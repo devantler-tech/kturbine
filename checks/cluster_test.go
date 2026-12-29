@@ -39,6 +39,7 @@ type fakeCluster struct {
 	said    string                  // the end of its log
 	refuse  bool
 	missing bool
+	noLog   bool
 	slow    bool
 	busy    int // how many removals the API answers with an error
 }
@@ -156,6 +157,8 @@ func (f *fakeCluster) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			delete(f.pods, name)
 		}
 		_, _ = io.WriteString(w, `{"metadata":{"deletionTimestamp":"2026-01-01T00:00:00Z"}}`)
+	case f.noLog && strings.HasSuffix(name, "/log"):
+		http.Error(w, "log unavailable", http.StatusServiceUnavailable)
 	case strings.HasSuffix(name, "/log"):
 		_, _ = io.WriteString(w, strings.Repeat("y\n", maxEvidence)+f.said+"the end")
 	case f.pods[name] == nil || f.missing:
@@ -179,6 +182,7 @@ func TestTheGateDecidesInACluster(t *testing.T) {
 		changed, base   string // what a check Pod says with and without the change
 		fetch           string
 		refuse, missing bool
+		noLog           bool
 		slow            bool
 		busy            int
 		logged          string
@@ -193,11 +197,15 @@ func TestTheGateDecidesInACluster(t *testing.T) {
 		"disrupted":           {changed: strings.Replace(ended("2", ""), `"phase"`, `"conditions":[{"type":"DisruptionTarget","status":"True"}],"phase"`, 1), err: "somebody else", log: first},
 		"it was broken":       {changed: ended("1", ""), base: ended("1", ""), err: "also fail without", log: first + second},
 		"out of memory":       {changed: ended("1", "OOMKilled"), err: "to their end", log: first},
+		"read-only disk":      {changed: ended("1", ""), base: ended("0", ""), logged: "write /tmp/x: read-only file system\n", err: "to their end", log: first},
+		"disk quota":          {changed: ended("1", ""), base: ended("0", ""), logged: "write /tmp/x: disk quota exceeded\n", err: "to their end", log: first},
 		"compiler killed":     {changed: ended("1", ""), logged: "x: /go/compile: signal: killed\n", err: "to their end", log: first},
 		"no such program":     {changed: ended("127", ""), err: "to their end", log: first},
 		"hangs":               {changed: running, base: ended("0", ""), said: "did not end", log: first + second},
 		"never started":       {changed: ended("128", "StartError"), err: "to their end", log: first},
 		"result lost":         {changed: ended("255", "Error"), err: "to their end", log: first},
+		"missing exit code":   {changed: strings.Replace(ended("0", ""), `"exitCode":0,`, "", 1), err: "exit code", log: first},
+		"missing failure log": {changed: ended("1", ""), base: ended("0", ""), noLog: true, err: "log unavailable", log: first},
 		"lost, but zero":      {changed: ended("0", "Unknown"), err: "to their end", log: first},
 		"the node died":       {changed: strings.Replace(running, "True", "False", 1), err: "does not answer", log: first},
 		"evicted":             {changed: `{"status":{"phase":"Failed","reason":"Evicted","message":"disk"}}`, err: "Evicted disk", log: first},
@@ -212,7 +220,7 @@ func TestTheGateDecidesInACluster(t *testing.T) {
 			if err := os.WriteFile(token, []byte("secret\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			fake := &fakeCluster{t: t, pods: map[string]*fakePod{}, refuse: tc.refuse, missing: tc.missing, slow: tc.slow, busy: tc.busy, said: tc.logged}
+			fake := &fakeCluster{t: t, pods: map[string]*fakePod{}, refuse: tc.refuse, missing: tc.missing, slow: tc.slow, busy: tc.busy, noLog: tc.noLog, said: tc.logged}
 			fake.answer = func(p *fakePod) string {
 				switch {
 				case p.step == "fetch" && tc.fetch != "":
@@ -254,10 +262,12 @@ func TestCleanRemovesOnlyCheckPods(t *testing.T) {
 	var asked bytes.Buffer
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		asked.WriteString(r.Method + " " + r.URL.String() + "\n")
-		// One is still ending at the first look.
-		if r.Method == http.MethodGet && strings.Count(asked.String(), "GET") == 1 {
-			_, _ = io.WriteString(w, `{"items":[{}]}`)
-			return
+		if r.Method == http.MethodGet {
+			pages := []string{`{}`, `{"items":null}`, `{"items":[],"metadata":{"continue":"next"}}`, `{"items":[{}]}`}
+			if n := strings.Count(asked.String(), "GET"); n <= len(pages) {
+				_, _ = io.WriteString(w, pages[n-1])
+				return
+			}
 		}
 		_, _ = io.WriteString(w, `{"items":[]}`)
 	}))
@@ -267,13 +277,46 @@ func TestCleanRemovesOnlyCheckPods(t *testing.T) {
 		t.Fatal(err)
 	}
 	gate := &Gate{Cluster: &Cluster{API: api.URL, TokenFile: token, HTTP: api.Client(), Namespace: "n"}}
-	if err := gate.Clean(t.Context()); err != nil || asked.String() != "DELETE "+where+"?gracePeriodSeconds=1&labelSelector=kturbine%2Fstep\n"+strings.Repeat("GET "+where+"?limit=1&labelSelector=kturbine%2Fstep\n", 2) {
+	if err := gate.Clean(t.Context()); err != nil || asked.String() != "DELETE "+where+"?gracePeriodSeconds=1&labelSelector=kturbine%2Fstep\n"+strings.Repeat("GET "+where+"?labelSelector=kturbine%2Fstep\n", 5) {
 		t.Fatalf("%s %v", &asked, err)
 	}
 }
 
 // The scripts of both Pods with the real file server, in directories instead of containers.
 func TestTheScriptsMoveTheFiles(t *testing.T) {
+	testScripts(t, 0)
+}
+
+func TestCacheTransfer(t *testing.T) {
+	for _, tool := range []string{"tar", "busybox"} {
+		t.Run(tool, func(t *testing.T) {
+			path, err := exec.LookPath(tool)
+			if err != nil {
+				t.Skipf("%s not installed", tool)
+			}
+			mode := os.FileMode(0o500)
+			if tool == "tar" {
+				if version, _ := exec.Command(path, "--version").Output(); !bytes.Contains(version, []byte("GNU tar")) {
+					t.Skip("GNU tar not on PATH")
+				}
+			} else {
+				mode = 0o700
+				bin := t.TempDir()
+				for _, app := range []string{"tar", "find", "chmod"} {
+					if err := os.Symlink(path, filepath.Join(bin, app)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+			}
+			t.Logf("%s as uid %d", path, os.Geteuid())
+			testScripts(t, mode)
+		})
+	}
+}
+
+func testScripts(t *testing.T, wantDir os.FileMode) {
+	checkNetwork := wantDir == 0
 	origin := t.TempDir()
 	cluster := &Cluster{}
 	server := httptest.NewServer(cluster)
@@ -295,14 +338,25 @@ func TestTheScriptsMoveTheFiles(t *testing.T) {
 			}
 		}
 		script = strings.NewReplacer("/tmp/", root+"/tmp/", "/work", root+"/work").Replace(script)
+		if !checkNetwork {
+			// The separate isolation test exercises the network probes.
+			// Here only contact the local file server.
+			script = `curl() {
+  if test "$1" = -sk; then printf '0.000000'; return 28; fi
+  command curl "$@"
+}
+` + script
+		}
 		cmd := exec.Command("sh", "-ec", script)
 		cmd.Dir = filepath.Join(root, "work")
 		cmd.Env = append(slices.Clone(env), "PATH="+os.Getenv("PATH"), "HOME="+root+"/home")
 		out, err := cmd.CombinedOutput()
 		// The read-only directory would keep the test from cleaning up.
-		if out, err := exec.Command("chmod", "-R", "u+w", root).CombinedOutput(); err != nil {
-			t.Fatalf("%v: %s", err, out)
-		}
+		t.Cleanup(func() {
+			if out, err := exec.Command("chmod", "-R", "u+w", root).CombinedOutput(); err != nil {
+				t.Errorf("%v: %s", err, out)
+			}
+		})
 		return root, string(out), err
 	}
 	give := func(name string, write bool) string { return cluster.share(filepath.Join(origin, name), write) }
@@ -311,7 +365,11 @@ func TestTheScriptsMoveTheFiles(t *testing.T) {
 		t.Fatalf("a failed download counted: %s", out)
 	}
 	if _, out, err := run(fetchScript, "KTURBINE_SOURCE="+give("source", false), "KTURBINE_HOME="+give("home", true),
-		`KTURBINE_FETCH=mkdir "$HOME/m"; cat have > "$HOME/m/f"; chmod 500 "$HOME/m"`); err != nil {
+		`KTURBINE_FETCH=mkdir -p "$HOME/m/sub dir"
+cat have > "$HOME/m/f"
+cat have > "$HOME/m/sub dir/tool"
+chmod 400 "$HOME/m/f"
+chmod 500 "$HOME/m/sub dir/tool" "$HOME/m/sub dir" "$HOME/m"`); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
 	open, closed := strings.TrimPrefix(server.URL, "http://127.0.0.1:"), "1"
@@ -326,13 +384,30 @@ func TestTheScriptsMoveTheFiles(t *testing.T) {
 		works              bool
 	}{{closed, closed, "nope.invalid", true}, {open, closed, "nope.invalid", false}, {closed, open, "nope.invalid", false}, {"", closed, "nope.invalid", false}, {closed, closed, "localhost", false}, {closed, silent, "nope.invalid", false}} {
 		port, works := tc.port, tc.works
+		if !checkNetwork && !works {
+			continue
+		}
 		root, out, err := run(unpackScript, "KTURBINE_SOURCE="+give("source", false), "KTURBINE_HOME="+give("home", false),
 			"KUBERNETES_SERVICE_HOST=127.0.0.1", "KUBERNETES_SERVICE_PORT="+port, "KTURBINE_PUBLIC=127.0.0.1:"+tc.public, "KTURBINE_NAME="+tc.name)
 		if (err == nil) != works || port != "" && !works && !strings.Contains(out, "the network is open") {
 			t.Fatalf("port %q: %v %s", port, err, out)
 		}
-		if raw, _ := os.ReadFile(filepath.Join(root, "home/m/f")); works && string(raw) != "2" {
-			t.Fatalf("the download did not arrive: %q", raw)
+		if works {
+			for _, name := range []string{"m", "m/sub dir"} {
+				dir, err := os.Stat(filepath.Join(root, "home", name))
+				if err != nil || wantDir != 0 && dir.Mode().Perm() != wantDir {
+					t.Fatalf("cache directory %s: expected %o, got %v %v", name, wantDir, dir, err)
+				}
+			}
+			for file, mode := range map[string]os.FileMode{"f": 0o400, "sub dir/tool": 0o500} {
+				path := filepath.Join(root, "home/m", file)
+				if raw, err := os.ReadFile(path); err != nil || string(raw) != "2" {
+					t.Fatalf("download %s: %q %v", file, raw, err)
+				}
+				if got, err := os.Stat(path); err != nil || got.Mode().Perm() != mode {
+					t.Fatalf("download %s: want mode %o, got %v %v", file, mode, got, err)
+				}
+			}
 		}
 	}
 }
