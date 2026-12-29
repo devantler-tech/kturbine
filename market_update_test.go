@@ -146,6 +146,14 @@ func TestMarketUpdateReportsNoChangesItCouldNotSave(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	info, err := os.Stat(source.list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantReadOn := info.ModTime().UTC().Format(time.RFC3339)
+	if first.ReadOn != wantReadOn {
+		t.Fatalf("the successful report read time is %q, want the saved file time %q", first.ReadOn, wantReadOn)
+	}
 	// A folder with something in it, where the new list is written first, makes saving fail for every user.
 	if err := os.MkdirAll(filepath.Join(source.list+".new", "in-the-way"), 0o700); err != nil {
 		t.Fatal(err)
@@ -155,7 +163,7 @@ func TestMarketUpdateReportsNoChangesItCouldNotSave(t *testing.T) {
 	if err == nil || second.Problem == "" {
 		t.Errorf("a list that was not saved must be an error: %v, %+v", err, second)
 	}
-	if len(second.Changes) != 0 || second.ReadOn != first.ReadOn {
+	if len(second.Changes) != 0 || second.ReadOn != wantReadOn {
 		t.Errorf("the report must be about the last good list: %+v", second)
 	}
 }
