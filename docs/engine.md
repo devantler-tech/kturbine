@@ -118,7 +118,8 @@ accepted results per hour. A failed attempt can move the task up a difficulty le
 
 `-judge` looks up every draft that is due and records it as kept, repaired or closed. Run it once a day. It only reads from GitHub.
 The first look is 7 days after the draft was merged or closed, the second 30 days after it was merged. A draft that is open or not
-due gets no verdict. If GitHub can't be read, nothing is recorded for that draft, the command fails at the end, and the next run asks again.
+due gets no verdict. A due merged draft needs complete history for both the draft and its issue. If GitHub returns a partial history or
+the read fails, nothing is recorded for that draft, the command fails at the end, and the next run asks again.
 
 A draft counts as repaired if its issue was opened again, or if a merged pull request in the same repository names the draft or
 its issue and its title starts with `fix` or `revert`. A repair that names neither is not seen. While the engine works, the

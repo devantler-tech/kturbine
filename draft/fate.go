@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"time"
 
@@ -48,9 +49,9 @@ var repairs = regexp.MustCompile(`(?i)^(fix|revert)\b`)
 
 type timeline struct {
 	PageInfo struct {
-		HasPreviousPage bool `json:"hasPreviousPage"`
+		HasPreviousPage *bool `json:"hasPreviousPage"`
 	} `json:"pageInfo"`
-	Nodes []struct {
+	Nodes []*struct {
 		Source struct {
 			Title     string    `json:"title"`
 			MergedAt  time.Time `json:"mergedAt"`
@@ -67,6 +68,19 @@ type timeline struct {
 		CreatedAt    time.Time `json:"createdAt"` // of the issue being opened again
 		ReferencedAt time.Time `json:"referencedAt"`
 	} `json:"nodes"`
+}
+
+func (t timeline) checkComplete() error {
+	if t.PageInfo.HasPreviousPage == nil {
+		return errors.New("GitHub did not report whether an earlier page exists")
+	}
+	if *t.PageInfo.HasPreviousPage {
+		return errors.New("it has too much history to see all of it")
+	}
+	if t.Nodes == nil || slices.Contains(t.Nodes, nil) {
+		return errors.New("GitHub returned an incomplete list of events")
+	}
+	return nil
 }
 
 // Fate says what became of a draft, or nothing while it is too early. The first look is 7
@@ -137,11 +151,14 @@ func (g *GitHub) readFates(ctx context.Context, d records.Draft, now time.Time, 
 	if now.Before(end) {
 		return FateComparison{}, nil
 	}
+	if err := p.TimelineItems.checkComplete(); err != nil {
+		return FateComparison{}, fmt.Errorf("draft history: %w", err)
+	}
+	if err := r.Issue.TimelineItems.checkComplete(); err != nil {
+		return FateComparison{}, fmt.Errorf("issue history: %w", err)
+	}
 	within := func(t time.Time) bool { return t.After(p.MergedAt) && !t.After(end) }
 	for _, events := range []timeline{p.TimelineItems, r.Issue.TimelineItems} {
-		if events.PageInfo.HasPreviousPage {
-			return FateComparison{}, errors.New("it has too much history to see all of it")
-		}
 		for _, e := range events.Nodes {
 			if within(e.CreatedAt) || within(e.Source.MergedAt) && e.Source.Repository.NameWithOwner == r.NameWithOwner && repairs.MatchString(e.Source.Title) {
 				return sameFates(records.Repaired), nil

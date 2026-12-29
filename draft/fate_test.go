@@ -57,7 +57,7 @@ func TestAuditedRepairs(t *testing.T) {
 			t.Run(pull+"/"+check.name, func(t *testing.T) {
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 					_, _ = fmt.Fprintf(w, `{"data":{"repository":{
-					  "nameWithOwner":%q,"issue":{},"pullRequest":{
+					  "nameWithOwner":%q,"issue":{"timelineItems":{"pageInfo":{"hasPreviousPage":false},"nodes":[]}},"pullRequest":{
 					    "state":"MERGED","mergedAt":%q,"timelineItems":{"pageInfo":{"hasPreviousPage":false},
 					    "nodes":[{"source":{"title":"fix: repair","mergedAt":%q,"repository":{"nameWithOwner":%q}}}]}
 					  }}}}`,
@@ -110,8 +110,8 @@ func TestAuditedKeptChanges(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				// The issue references the original merged fix.
 				_, _ = fmt.Fprintf(w, `{"data":{"repository":{"nameWithOwner":%q,
-				  "pullRequest":{"state":"MERGED","mergedAt":%q,"timelineItems":{"nodes":[]}},
-				  "issue":{"timelineItems":{"nodes":[{"source":{"title":"fix: original change",
+				  "pullRequest":{"state":"MERGED","mergedAt":%q,"timelineItems":{"pageInfo":{"hasPreviousPage":false},"nodes":[]}},
+				  "issue":{"timelineItems":{"pageInfo":{"hasPreviousPage":false},"nodes":[{"source":{"title":"fix: original change",
 				    "mergedAt":%q,"repository":{"nameWithOwner":%q}}}]}}
 				}}}`, audited.Repository, stamp, stamp, audited.Repository)
 			}))
@@ -165,8 +165,9 @@ func TestAuditedBugReports(t *testing.T) {
 			t.Run(fmt.Sprintf("%d/%s", audited.bug, tc.name), func(t *testing.T) {
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 					created := cmp.Or(tc.created, audited.created)
-					_, _ = fmt.Fprintf(w, `{"data":{"repository":{"nameWithOwner":%q,"issue":{},"pullRequest":{
-					"state":"MERGED","mergedAt":%q,"timelineItems":{"nodes":[{"referencedAt":%q,"source":{
+					_, _ = fmt.Fprintf(w, `{"data":{"repository":{"nameWithOwner":%q,
+					"issue":{"timelineItems":{"pageInfo":{"hasPreviousPage":false},"nodes":[]}},"pullRequest":{
+					"state":"MERGED","mergedAt":%q,"timelineItems":{"pageInfo":{"hasPreviousPage":false},"nodes":[{"referencedAt":%q,"source":{
 					"body":%q,"createdAt":%q,"lastEditedAt":%q,"issueType":{"name":%q},"repository":{"nameWithOwner":%q}}}]}}}}}`,
 						repo, audited.merged, cmp.Or(tc.referenced, created), tc.body, created, cmp.Or(tc.edited, created),
 						cmp.Or(tc.issueType, "Bug"), cmp.Or(tc.repository, repo))
@@ -261,7 +262,7 @@ func TestADraftWithTooMuchHistory(t *testing.T) {
 		`{"data":{"repository":null}}`:                                            "does not know",
 		`{"data":{"repository":{"pullRequest":{"state":"MERGED"},"issue":null}}}`: "does not know",
 		`{"data":{"repository":{"pullRequest":{"state":"MERGED"},"issue":{}}}}`:   "without a time",
-		`{"data":{"repository":{"pullRequest":{"state":"MERGED","mergedAt":"2026-01-01T00:00:00Z"},"issue":{"timelineItems":{"pageInfo":{"hasPreviousPage":true}}}}}}`: "too much history",
+		`{"data":{"repository":{"pullRequest":{"state":"MERGED","mergedAt":"2026-01-01T00:00:00Z","timelineItems":{"pageInfo":{"hasPreviousPage":false},"nodes":[]}},"issue":{"timelineItems":{"pageInfo":{"hasPreviousPage":true}}}}}}`: "too much history",
 	} {
 		answer = text
 		if got, err := g.Fate(context.Background(), records.Draft{Pull: "o/r#9", Task: "o/r#7"}, time.Now()); got != "" || err == nil || !strings.Contains(err.Error(), want) {
@@ -272,5 +273,35 @@ func TestADraftWithTooMuchHistory(t *testing.T) {
 		if _, err := g.Fate(context.Background(), d, time.Now()); err == nil {
 			t.Errorf("took %+v", d)
 		}
+	}
+}
+
+func TestIncompleteDraftHistoryCannotProduceAVerdict(t *testing.T) {
+	const complete = `"timelineItems":{"pageInfo":{"hasPreviousPage":false},"nodes":[]}`
+	const repaired = `"timelineItems":{"pageInfo":{"hasPreviousPage":false},"nodes":[{"source":{"title":"fix: repair","mergedAt":"2026-01-02T00:00:00Z","repository":{"nameWithOwner":"o/r"}}}]}`
+	for name, tc := range map[string]struct{ pull, issue string }{
+		"missing timeline":                 {`"timelineItems":null`, complete},
+		"missing page info":                {`"timelineItems":{"nodes":[]}`, complete},
+		"missing page indicator":           {`"timelineItems":{"pageInfo":{},"nodes":[]}`, complete},
+		"missing nodes":                    {complete, `"timelineItems":{"pageInfo":{"hasPreviousPage":false}}`},
+		"null node":                        {`"timelineItems":{"pageInfo":{"hasPreviousPage":false},"nodes":[null]}`, complete},
+		"repair with unread page on issue": {repaired, `"timelineItems":{"pageInfo":{"hasPreviousPage":true},"nodes":[]}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = fmt.Fprintf(w, `{"data":{"repository":{"nameWithOwner":"o/r","pullRequest":{
+					"state":"MERGED","mergedAt":"2026-01-01T00:00:00Z",%s},"issue":{%s}}}}`, tc.pull, tc.issue)
+			}))
+			defer server.Close()
+			g := &GitHub{URL: server.URL, HTTP: server.Client(), Token: func(context.Context) (string, error) { return "t", nil }}
+			now := time.Date(2026, 1, 8, 0, 0, 0, 0, time.UTC)
+			d := records.Draft{Pull: "o/r#9", Task: "o/r#7"}
+			if got, err := g.Fate(t.Context(), d, now); err == nil || got != "" {
+				t.Errorf("recorded verdict %q with error %v", got, err)
+			}
+			if got, err := g.CompareFate(t.Context(), d, now); err == nil || got != (FateComparison{}) {
+				t.Errorf("previewed verdicts %+v with error %v", got, err)
+			}
+		})
 	}
 }

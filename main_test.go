@@ -179,7 +179,9 @@ func TestJudgeRecordsRuleVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(w, `{"data":{"repository":{"nameWithOwner":"o/r","issue":{},"pullRequest":{"state":"MERGED","mergedAt":"2026-01-01T00:00:00Z"}}}}`)
+		const timeline = `"timelineItems":{"pageInfo":{"hasPreviousPage":false},"nodes":[]}`
+		_, _ = io.WriteString(w, `{"data":{"repository":{"nameWithOwner":"o/r","issue":{`+timeline+`},
+			"pullRequest":{"state":"MERGED","mergedAt":"2026-01-01T00:00:00Z",`+timeline+`}}}}`)
 	}))
 	defer server.Close()
 	c.GitHub.API = server.URL
