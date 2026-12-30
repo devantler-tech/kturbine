@@ -133,6 +133,7 @@ func (source modelsDevModel) marketModel(id marketModelID) (marketModel, error) 
 			return model, errors.New("a published cost needs both input and output prices")
 		}
 		model.Prices = source.Cost.over(nil)
+		model.LongPrices = []marketLongPrice{}
 		for _, tier := range source.Cost.Tiers {
 			if tier.Tier.Type == "context" {
 				model.LongPrices = append(model.LongPrices, marketLongPrice{tier.Tier.Size, tier.over(model.Prices)})

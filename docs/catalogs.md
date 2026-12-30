@@ -69,6 +69,9 @@ is a JSON array with a `provider` and `model` for each entry.
 A missing entry calls for a source check. A stated retirement date is separate.
 An omitted field means unknown. A published `false` means the capability
 is explicitly absent.
+An empty `longPrices` array means the catalog checked for long-request
+price tiers and found none. Tier comparisons require observations in both
+catalogs. Base rates are compared even when a catalog omits `longPrices`.
 
 ## Keep a daily copy
 
