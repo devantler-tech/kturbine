@@ -125,9 +125,9 @@ func TestMarketUpdateLearnsLongPricesFromLegacyCatalog(t *testing.T) {
 			t.Errorf("want long input price %g for %s, got %+v", want, name, tiers[0])
 		}
 	}
-	untiered := marketModelID{Provider: "home", Model: "c"}
-	if tiers := saved[untiered].LongPrices; tiers == nil || len(tiers) != 0 {
-		t.Errorf("want a saved empty tier list for %v, got %#v", untiered, tiers)
+	withoutTier := marketModelID{Provider: "home", Model: "c"}
+	if tiers := saved[withoutTier].LongPrices; tiers == nil || len(tiers) != 0 {
+		t.Errorf("want a saved empty tier list for %v, got %#v", withoutTier, tiers)
 	}
 
 	source.answer = strings.Replace(source.answer, baseCost,
@@ -136,9 +136,9 @@ func TestMarketUpdateLearnsLongPricesFromLegacyCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if changes := second.Changes; len(changes) != 1 || changes[0].marketModelID != untiered ||
+	if changes := second.Changes; len(changes) != 1 || changes[0].marketModelID != withoutTier ||
 		!slices.Equal(changes[0].Changes, []string{"prices"}) {
-		t.Errorf("want one long-tier price change for %v, got %+v", untiered, changes)
+		t.Errorf("want one long-tier price change for %v, got %+v", withoutTier, changes)
 	}
 }
 

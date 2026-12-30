@@ -62,6 +62,7 @@
     "nosystem",
     "nowarn",
     "numstat",
+    "omitzero",
     "opencontainers",
     "openrouter",
     "organisation",
