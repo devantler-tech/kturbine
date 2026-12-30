@@ -410,9 +410,6 @@ func (c *config) options(options []cascade.Workflow) error {
 			if !effort.MatchString(step.Effort) || step.Effort == kagent.Unknown {
 				return fmt.Errorf("lane %q needs its effort, the reasoning level, such as high", step.Lane)
 			}
-			if strings.Contains(strings.ToLower(step.Model), "fable") {
-				return errors.New("a Fable model may not run here")
-			}
 			if p := c.Lanes[step.Lane].Paid; p != nil && p.Model != step.Model {
 				return fmt.Errorf("lane %q pays for %s, not for %s", step.Lane, p.Model, step.Model)
 			}

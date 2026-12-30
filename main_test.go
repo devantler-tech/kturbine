@@ -529,7 +529,6 @@ func TestBadChoices(t *testing.T) {
 		"needs its effort":         choice(map[string]any{"lane": "plan", "model": "m"}),
 		"such as high":             options(0, option("a", "plan", "m", "very high")),
 		`"plan" needs its effort`:  options(0, option("a", "plan", "m", "unknown")),
-		"Fable":                    options(0, option("a", "plan", "claude-FABLE-5", "high")),
 		"above 0 and up to 1":      options(0, a, c),
 		"several options need":     options(1.1, a, c),
 		`"a" and "b" are the same`: options(1, a, option("b", "plan", "m", "high")),
@@ -545,6 +544,16 @@ func TestBadChoices(t *testing.T) {
 		}
 	}
 	b.config["workflows"] = map[string]any{"fix": options(0.7, a, c)}
+	if _, err := b.start(t, "-create"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// No model is ruled out by its name. The evidence decides.
+func TestAnyModelMayBeAnOption(t *testing.T) {
+	b := newBench(t)
+	b.config["lanes"].(map[string]any)["plan"].(map[string]any)["subAgents"] = "off"
+	b.config["workflows"] = map[string]any{"fix": choice(map[string]any{"lane": "plan", "model": "claude-fable-5-2", "effort": "high"})}
 	if _, err := b.start(t, "-create"); err != nil {
 		t.Fatal(err)
 	}

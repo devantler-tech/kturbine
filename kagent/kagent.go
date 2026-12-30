@@ -149,8 +149,8 @@ func (c *Client) Run(ctx context.Context, run string, step cascade.Step, task ca
 	if !exists {
 		return "", nil, fmt.Errorf("no Agent for lane %q", step.Lane)
 	}
-	if step.Model == "" || strings.Contains(strings.ToLower(step.Model), "fable") {
-		return "", nil, fmt.Errorf("lane %s may not run with model %q", step.Lane, step.Model)
+	if step.Model == "" {
+		return "", nil, fmt.Errorf("lane %s may not run without a model", step.Lane)
 	}
 	if step.Effort == "" || step.Effort == Unknown {
 		return "", nil, fmt.Errorf("lane %s may not run without a reasoning level", step.Lane)

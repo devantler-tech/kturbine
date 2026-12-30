@@ -95,7 +95,7 @@ would win while leaving work undone.
 ### Which option does a task get?
 
 An **option** is a provider's model with a reasoning level, on a subscription or as paid calls. Only options proven for this kind of
-task and this difficulty can be picked.
+task and this difficulty can be picked. No model is ruled out by its name: whether a dear one is worth it is for the results to show.
 The situation then decides:
 
 | Situation                                                         | The option with                          |
