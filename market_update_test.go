@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -82,6 +83,62 @@ func TestMarketUpdateReportsWhatChanged(t *testing.T) {
 	if changes := second.Changes; len(changes) != 2 || changes[0].Model != "f" || changes[0].Changes[0] != "new" ||
 		changes[1].Model != "today" || changes[1].Changes[0] != "prices" {
 		t.Errorf("want a new model and a new price, got %+v", changes)
+	}
+}
+
+func TestMarketUpdateLearnsLongPricesFromLegacyCatalog(t *testing.T) {
+	source := newMarketSource(t)
+	legacy := []string{
+		marketEntry("home", "today", 10, 50, ""),
+		marketEntry("home", "b", 100, 500, ""),
+		marketEntry("home", "c", 120, 500, ""),
+	}
+	writeMarketFixture(t, filepath.Dir(source.list), filepath.Base(source.list), "["+strings.Join(legacy, ",")+"]")
+
+	const baseCost = `"input":120,"output":500`
+	source.answer = `{"home":{"id":"home","models":{
+		"today":{"id":"today","cost":{"input":10,"output":50,"tiers":[{"input":20,"tier":{"type":"context","size":128000}}]},
+			"tool_call":true,"reasoning":true,"limit":{"context":200000}},
+		"b":{"id":"b","cost":{"input":100,"output":500,"tiers":[{"input":200,"tier":{"type":"context","size":128000}}]},
+			"tool_call":true,"reasoning":true,"limit":{"context":200000}},
+		"c":{"id":"c","cost":{` + baseCost + `},"tool_call":true,"reasoning":true,"limit":{"context":200000}}
+	}}}`
+	first, err := source.run()
+	if err != nil {
+		t.Fatalf("updating the legacy catalog: %v", err)
+	}
+	if len(first.Changes) != 0 || first.Models != len(legacy) || first.Problem != "" {
+		t.Errorf("want the complete catalog with no price changes, got %+v", first)
+	}
+
+	saved, err := readMarketCatalog(source.list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]float64{"today": 20, "b": 200} {
+		tiers := saved[marketModelID{Provider: "home", Model: name}].LongPrices
+		if len(tiers) != 1 || tiers[0].AboveTokens != 128000 {
+			t.Errorf("want a saved tier above 128000 tokens for %s, got %+v", name, tiers)
+			continue
+		}
+		if price := tiers[0].Prices["input"]; price == nil || *price != want {
+			t.Errorf("want long input price %g for %s, got %+v", want, name, tiers[0])
+		}
+	}
+	withoutTier := marketModelID{Provider: "home", Model: "c"}
+	if tiers := saved[withoutTier].LongPrices; tiers == nil || len(tiers) != 0 {
+		t.Errorf("want a saved empty tier list for %v, got %#v", withoutTier, tiers)
+	}
+
+	source.answer = strings.Replace(source.answer, baseCost,
+		baseCost+`,"tiers":[{"input":240,"tier":{"type":"context","size":128000}}]`, 1)
+	second, err := source.run()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changes := second.Changes; len(changes) != 1 || changes[0].marketModelID != withoutTier ||
+		!slices.Equal(changes[0].Changes, []string{"prices"}) {
+		t.Errorf("want one long-tier price change for %v, got %+v", withoutTier, changes)
 	}
 }
 

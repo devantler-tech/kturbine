@@ -23,11 +23,12 @@ type marketLongPrice struct {
 	Prices      map[string]*float64 `json:"prices"`
 }
 
+// marketModel records public observations. A nil LongPrices means tier prices were not observed.
 type marketModel struct {
 	marketModelID
 	CanonicalModelID string              `json:"canonicalModelId,omitempty"`
 	Prices           map[string]*float64 `json:"prices,omitempty"`
-	LongPrices       []marketLongPrice   `json:"longPrices,omitempty"`
+	LongPrices       []marketLongPrice   `json:"longPrices,omitzero"`
 	ReasoningLevels  []string            `json:"reasoningLevels,omitempty"`
 	ReleasedOn       string              `json:"releasedOn,omitempty"`
 	RetireOn         string              `json:"retireOn,omitempty"`
@@ -161,10 +162,11 @@ func compareMarketCatalogs(before, after map[marketModelID]marketModel) []market
 		if previous.CanonicalModelID != current.CanonicalModelID {
 			changed = append(changed, "canonicalModelId")
 		}
-		if !equalMarketPrices(previous.Prices, current.Prices) ||
+		longPricesChanged := previous.LongPrices != nil && current.LongPrices != nil &&
 			!slices.EqualFunc(previous.LongPrices, current.LongPrices, func(before, after marketLongPrice) bool {
 				return before.AboveTokens == after.AboveTokens && equalMarketPrices(before.Prices, after.Prices)
-			}) {
+			})
+		if !equalMarketPrices(previous.Prices, current.Prices) || longPricesChanged {
 			changed = append(changed, "prices")
 		}
 		if !slices.Equal(previous.ReasoningLevels, current.ReasoningLevels) {
