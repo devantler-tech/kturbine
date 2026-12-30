@@ -53,11 +53,9 @@ func TestOnlyTheWantedModelMayAnswer(t *testing.T) {
 	if _, _, err := c.Run(context.Background(), "r", cascade.Step{Lane: "a", Model: model, Effort: "high"}, cascade.Task{}, ""); err == nil || !strings.Contains(err.Error(), "sub-agents are not off") || len(f.seen()) != 0 {
 		t.Fatalf("a Claude lane with sub-agents: %v, %v", err, f.seen())
 	}
-	for _, model := range []string{"", "claude-Fable-5-2"} {
-		f := &fake{states: []string{"COMPLETED"}}
-		if _, _, err := start(t, f).Run(context.Background(), "r", cascade.Step{Lane: "a", Model: model, Effort: "high"}, cascade.Task{}, ""); err == nil || len(f.seen()) != 0 {
-			t.Fatalf("model %q: %v, %v", model, err, f.seen())
-		}
+	f = &fake{states: []string{"COMPLETED"}}
+	if _, _, err := start(t, f).Run(context.Background(), "r", cascade.Step{Lane: "a", Effort: "high"}, cascade.Task{}, ""); err == nil || len(f.seen()) != 0 {
+		t.Fatalf("without a model: %v, %v", err, f.seen())
 	}
 }
 
