@@ -10,6 +10,10 @@ it survives the first seven days without a detected repair or revert. KTurbine
 checks again after thirty days. You can compare the cost of the work you kept,
 including failed attempts, before changing your agent’s settings.
 
+For short chat replies, [compare recorded trials](docs/engine.md#compare-chat-models)
+with `kturbine chat-value`. Use an answer key and response times to choose
+a model for chat independently of the coding engine.
+
 ## Try it locally
 
 Suppose your agent needs to call tools to edit files. Did the catalog stop

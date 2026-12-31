@@ -4,12 +4,19 @@ package main
 // Review a changed path together with the cut and recovery test in its row.
 var runFaults = []struct{ step, fault, restart, tests, sites string }{
 	{
+		"Compare chat reports",
+		"Invalid or incomplete results, no eligible model or interrupted output",
+		"Discard any partial output and run the offline comparison again with complete reports",
+		"TestChatValue TestChatValueRejectsIncompleteEvidence TestChatValueRetry",
+		`chat_value.chatValue|read check read score Fprintf Encode`,
+	},
+	{
 		"Read settings and task",
 		"Invalid, missing or duplicate values, unsupported repository, conflicting actions",
 		"Stop before a claim, check the named input and retry",
 		"TestBadSettings TestBadChoices TestRejectConflictingActionsBeforeCreatingState TestRejectRepeatedJSONFields",
 		`main.main|NotifyContext command Reviewed stop Fprintln Exit
-main.command|commandHelp judgeSample reportMarketChanges reportMarketCandidates updateMarket importMarketCatalog NewFlagSet SetOutput engineHelp Parse engineHelp NArg Arg checkActions read check create Create path previewJudge Now repeats compare report judge repeats run read usable Known run
+main.command|commandHelp chatValue judgeSample reportMarketChanges reportMarketCandidates updateMarket importMarketCatalog NewFlagSet SetOutput engineHelp Parse engineHelp NArg Arg checkActions read check create Create path previewJudge Now repeats compare report judge repeats run read usable Known run
 main.check|paid New choice checkRepeat
 main.choice|Known options
 main.options|Claude

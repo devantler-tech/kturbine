@@ -6,6 +6,8 @@ KTurbine runs a coding task on kagent: a cheaper model tries first, the reposito
 stronger model works once if they fail. [Contributing](docs/testing.md) describes the parts, [the engine page](docs/engine.md)
 how to use them, and [the design](docs/design.md) why they are built this way. Read all three before you change anything.
 
+The offline `chat-value` command compares measured replies against a separate chat policy. It never submits a task.
+
 The open work is in the epic [#14](https://github.com/devantler-tech/kturbine/issues/14), in its order.
 
 ## Validate

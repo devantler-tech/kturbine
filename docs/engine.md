@@ -257,3 +257,29 @@ without changing file modes.
 
 If a worker dies or its result is incomplete, check its exit status, storage and
 logs before retrying. Restart the engine to finish removing old workers.
+
+## Compare chat models
+
+Run `kturbine chat-value policy.json first.json second.json` offline.
+A single report checks whether a model qualifies. Use separate files for
+each model and a fixed set of fictional questions. Keep the answer key
+outside the agent. Verify the serving model and measurements at collection.
+
+The policy has a versioned `suite` name, `cases` mapping 20 to 10000 unique
+case IDs to expected topics, `critical` listing topics that must always be
+right (use `[]` when there are none), `minCorrect`, `maxP95Millis` and
+`models` mapping each allowed model to four positive integer weights. Use
+common units for input, cached input, cache writes and output across models.
+Weights express relative usage. They do not measure a bill.
+
+Each report gives the same `suite`, one `model` and a `results` array
+with each case once. Each result includes `id`, observed `topic`, positive
+elapsed `millis` and four `tokens` counts in the same order. Include all
+attempts in usage and the full wait in the time. Never include messages.
+Change the suite name when the questions or prompts change.
+
+The command returns JSON with the winning model and ranked scores. Check
+the exit status first. Missing evidence, an unknown model, repeated reports
+or no qualifying model stop the comparison. When no model qualifies, the
+error gives each model's numbers. Discard partial output on error.
+Use the result in a reviewed settings change. See [the ranking](design.md#value-depends-on-the-work).

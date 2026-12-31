@@ -10,6 +10,7 @@ import (
 
 // Keep the local commands visible without requiring an engine configuration.
 var usage = []string{
+	"chat-value policy.json report.json ...   Compare chat quality, speed and usage offline",
 	"market-changes before.json after.json    Compare two saved catalogs offline",
 	"market-import models.dev snapshot.json   Convert a saved models.dev catalog",
 	"market-import openrouter snapshot.json   Convert a saved OpenRouter catalog",

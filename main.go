@@ -133,6 +133,8 @@ func command(ctx context.Context, args []string, out io.Writer, plans map[string
 	}
 	if len(args) > 0 {
 		switch args[0] {
+		case "chat-value":
+			return chatValue(args[1:], out)
 		case "judge-sample":
 			return judgeSample(args[1:], out)
 		case "market-changes":
