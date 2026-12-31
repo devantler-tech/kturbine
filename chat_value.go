@@ -20,11 +20,21 @@ type chatPolicy struct {
 	Models map[string][]int64 `json:"models"`
 }
 
+// chatCount is one measured token count. A missing measurement must not read as zero.
+type chatCount int64
+
+func (c *chatCount) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		return errors.New("a token count is missing")
+	}
+	return json.Unmarshal(data, (*int64)(c))
+}
+
 type chatSample struct {
-	ID     string  `json:"id"`
-	Topic  string  `json:"topic"`
-	Millis int64   `json:"millis"`
-	Tokens []int64 `json:"tokens"`
+	ID     string      `json:"id"`
+	Topic  string      `json:"topic"`
+	Millis int64       `json:"millis"`
+	Tokens []chatCount `json:"tokens"`
 }
 
 type chatReport struct {
@@ -91,7 +101,7 @@ func (p chatPolicy) score(r chatReport) (chatScore, error) {
 			return chatScore{}, errors.New("each case needs valid input and output token counts")
 		}
 		for i, n := range sample.Tokens {
-			s.Units += n * weights[i]
+			s.Units += int64(n) * weights[i]
 		}
 		if sample.Topic == want {
 			s.Correct++

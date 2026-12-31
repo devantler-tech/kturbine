@@ -19,7 +19,7 @@ func chatExample() (chatPolicy, chatReport) {
 		if i == 0 {
 			p.Cases[id] = "stop"
 		}
-		r.Results = append(r.Results, chatSample{id, p.Cases[id], 200, []int64{10, 0, 0, 2}})
+		r.Results = append(r.Results, chatSample{id, p.Cases[id], 200, []chatCount{10, 0, 0, 2}})
 	}
 	return p, r
 }
@@ -126,5 +126,15 @@ func TestChatValueRetry(t *testing.T) {
 	}
 	if chatValue(append(args, args[1]), &out) == nil {
 		t.Fatal("repeated report")
+	}
+}
+
+func TestChatValueNeedsEveryTokenCount(t *testing.T) {
+	var sample chatSample
+	if err := json.Unmarshal([]byte(`{"tokens":[10,0,0,2]}`), &sample); err != nil || len(sample.Tokens) != 4 {
+		t.Fatal("refused a measured zero", err)
+	}
+	if err := json.Unmarshal([]byte(`{"tokens":[10,null,0,2]}`), &sample); err == nil {
+		t.Fatal("read a missing token count as zero")
 	}
 }
