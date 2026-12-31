@@ -349,3 +349,13 @@ The meter refuses what it does not know, and a refusal holds the task. So the ag
 | Stopping paid calls beforehand      | the meter, needed only for API lanes |
 
 If the cascade is not cheaper at the same acceptance rate after 30 tasks, it goes and a single model stays.
+
+## Value depends on the work
+
+A coding change has time to run tests and prove itself after merge. A chat
+answer needs to be right while the person is still waiting. Compare recorded
+trials for that use separately. Require all critical answers, a minimum total
+and a maximum 95th percentile response time. Rank eligible models by correct
+count, then lower latency, then fewer weighted tokens for that same number
+of correct answers. Break exact ties by model name. The comparison never
+starts a session, calls a judge, changes a budget or enables a fallback.

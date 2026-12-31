@@ -10,7 +10,7 @@ import (
 )
 
 func TestDiscoverCommands(t *testing.T) {
-	for _, name := range []string{"", "judge-sample", "market-import", "market-changes", "market-candidates", "market-update"} {
+	for _, name := range []string{"", "chat-value", "judge-sample", "market-import", "market-changes", "market-candidates", "market-update"} {
 		t.Run("help "+name, func(t *testing.T) {
 			var out bytes.Buffer
 			args := strings.Fields(name + " -h")
