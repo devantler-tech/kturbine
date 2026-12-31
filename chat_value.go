@@ -27,7 +27,10 @@ func (c *chatCount) UnmarshalJSON(data []byte) error {
 	if string(data) == "null" {
 		return errors.New("a token count is missing")
 	}
-	return json.Unmarshal(data, (*int64)(c))
+	var n int64
+	err := json.Unmarshal(data, &n)
+	*c = chatCount(n)
+	return err
 }
 
 type chatSample struct {

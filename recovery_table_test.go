@@ -7,8 +7,9 @@ var runFaults = []struct{ step, fault, restart, tests, sites string }{
 		"Compare chat reports",
 		"Invalid or incomplete results, no eligible model or interrupted output",
 		"Discard any partial output and run the offline comparison again with complete reports",
-		"TestChatValue TestChatValueRejectsIncompleteEvidence TestChatValueRetry",
-		`chat_value.chatValue|read check read score Fprintf Encode`,
+		"TestChatValue TestChatValueRejectsIncompleteEvidence TestChatValueNeedsEveryTokenCount TestChatValueRetry",
+		`chat_value.chatValue|read check read score Fprintf Encode
+chat_value.UnmarshalJSON|chatCount`,
 	},
 	{
 		"Read settings and task",
