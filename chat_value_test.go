@@ -79,16 +79,16 @@ func TestChatValue(t *testing.T) {
 
 func TestChatValueRejectsIncompleteEvidence(t *testing.T) {
 	for _, change := range []func(*chatPolicy, *chatReport){
-		func(p *chatPolicy, r *chatReport) { p.Critical = []string{"absent"} },
-		func(p *chatPolicy, r *chatReport) { p.Critical = nil },
-		func(p *chatPolicy, r *chatReport) { p.Models["one"] = []int64{1, 2} },
-		func(p *chatPolicy, r *chatReport) { r.Suite = "wrong" },
-		func(p *chatPolicy, r *chatReport) { r.Model = "unknown" },
-		func(p *chatPolicy, r *chatReport) { r.Results = r.Results[1:] },
-		func(p *chatPolicy, r *chatReport) { r.Results[0].ID = "1" },
-		func(p *chatPolicy, r *chatReport) { r.Results[0].Millis = 0 },
-		func(p *chatPolicy, r *chatReport) { r.Results[0].Tokens = nil },
-		func(p *chatPolicy, r *chatReport) { r.Results[0].Tokens[0] = -1 },
+		func(p *chatPolicy, _ *chatReport) { p.Critical = []string{"absent"} },
+		func(p *chatPolicy, _ *chatReport) { p.Critical = nil },
+		func(p *chatPolicy, _ *chatReport) { p.Models["one"] = []int64{1, 2} },
+		func(_ *chatPolicy, r *chatReport) { r.Suite = "wrong" },
+		func(_ *chatPolicy, r *chatReport) { r.Model = "unknown" },
+		func(_ *chatPolicy, r *chatReport) { r.Results = r.Results[1:] },
+		func(_ *chatPolicy, r *chatReport) { r.Results[0].ID = "1" },
+		func(_ *chatPolicy, r *chatReport) { r.Results[0].Millis = 0 },
+		func(_ *chatPolicy, r *chatReport) { r.Results[0].Tokens = nil },
+		func(_ *chatPolicy, r *chatReport) { r.Results[0].Tokens[0] = -1 },
 	} {
 		p, r := chatExample()
 		change(&p, &r)
