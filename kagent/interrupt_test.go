@@ -40,6 +40,21 @@ func recoverTwice(t *testing.T, c *Client, f *fake) {
 	}
 }
 
+// direct answers from the fake without a connection. Every call is on the record
+// before the client goes on, even one the client gave up on: over a connection,
+// such a call can reach the record after the test has read it.
+func direct(f *fake) http.RoundTripper {
+	return roundTrip(func(req *http.Request) (*http.Response, error) {
+		defer func() { _ = req.Body.Close() }()
+		reply := httptest.NewRecorder()
+		f.ServeHTTP(reply, req)
+		if err := req.Context().Err(); err != nil {
+			return nil, err
+		}
+		return reply.Result(), nil
+	})
+}
+
 // Stop in the transport without returning control to the session's normal
 // error path. The fake still knows any request it finished before the cut.
 func TestSessionStops(t *testing.T) {
@@ -107,6 +122,7 @@ func TestSessionHolds(t *testing.T) {
 		t.Run(fault, func(t *testing.T) {
 			f := &fake{states: []string{"INPUT_REQUIRED", "CANCELED"}}
 			c := start(t, f)
+			c.HTTP = &http.Client{Transport: direct(f)}
 			reason := "asked for input"
 			switch fault {
 			case "model changed":
@@ -177,7 +193,7 @@ func TestSessionNoteWriteFailures(t *testing.T) {
 				}
 			} else {
 				c.HTTP = &http.Client{Transport: roundTrip(func(req *http.Request) (*http.Response, error) {
-					reply, err := http.DefaultTransport.RoundTrip(req)
+					reply, err := direct(f).RoundTrip(req)
 					if strings.Join(f.seen(), " ") == "open SendMessage" {
 						deny()
 					}
