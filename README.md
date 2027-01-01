@@ -27,6 +27,18 @@ go build -o kturbine .
 ./kturbine market-changes testdata/before.json testdata/after.json
 ```
 
+With Docker on Linux x86-64, you can run the same comparison from a release
+image. Run this from the source tree root. Docker pulls the image if needed.
+The comparison runs without network access and mounts the sample files
+read-only.
+
+```bash
+docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+  --mount "type=bind,source=$PWD/testdata,target=/examples,readonly" \
+  ghcr.io/devantler-tech/kturbine:2.31.1 \
+  market-changes /examples/before.json /examples/after.json
+```
+
 Look for `"changes":["toolCalling"]`. In these fictional files the value for
 `example/coder` went from `true` to `false`. Check the provider’s documentation
 before relying on that model to use tools. An empty array (`[]`) means
@@ -75,7 +87,8 @@ even without `-draft`.** There is no need to set this up for either example.
 
 ## Image
 
-`image/build.sh <name>` builds the image and starts it once without network or rights. It holds the engine, Git, the GitHub command line, and
+`image/build.sh <name>` builds the image and runs its checks without network access or elevated privileges.
+The image holds the engine, Git, the GitHub command line, and
 the claim and text scripts at one reviewed commit in `/scripts`, with their own terms.
 
 Nobody sets a version by hand. When a merged title starts with `feat:` or `fix:`, `release.yaml` makes the next version.
