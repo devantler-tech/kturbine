@@ -100,6 +100,33 @@ func TestChatValueRejectsIncompleteEvidence(t *testing.T) {
 	}
 }
 
+func TestChatValueDocumentationExample(t *testing.T) {
+	dir := filepath.Join("testdata", "chat-value")
+	var out bytes.Buffer
+	if err := command(t.Context(), []string{
+		"chat-value", filepath.Join(dir, "policy.json"),
+		filepath.Join(dir, "model-a.json"), filepath.Join(dir, "model-b.json"),
+	}, &out, nil); err != nil {
+		t.Fatal(err)
+	}
+	var result struct {
+		Winner string
+		Scores []chatScore
+	}
+	if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Winner != "model-a" || len(result.Scores) != 2 {
+		t.Fatalf("unexpected example result: %+v", result)
+	}
+	winner, runnerUp := result.Scores[0], result.Scores[1]
+	if !winner.Eligible || winner.Correct != 20 || runnerUp.Model != "model-b" ||
+		runnerUp.Eligible || runnerUp.Correct != 19 || runnerUp.CriticalMisses != 1 ||
+		runnerUp.P95Millis >= winner.P95Millis {
+		t.Fatalf("example must reject the faster model for a critical miss: %+v", result.Scores)
+	}
+}
+
 func TestChatValueRetry(t *testing.T) {
 	dir := t.TempDir()
 	p, r := chatExample()

@@ -1,0 +1,26 @@
+{
+  "suite": "example-chat-v1",
+  "model": "model-b",
+  "results": [
+    {"id": "case-01", "topic": "hours", "millis": 90, "tokens": [30, 0, 0, 8]},
+    {"id": "case-02", "topic": "tickets", "millis": 92, "tokens": [30, 0, 0, 8]},
+    {"id": "case-03", "topic": "directions", "millis": 94, "tokens": [30, 0, 0, 8]},
+    {"id": "case-04", "topic": "exhibits", "millis": 96, "tokens": [30, 0, 0, 8]},
+    {"id": "case-05", "topic": "access", "millis": 98, "tokens": [30, 0, 0, 8]},
+    {"id": "case-06", "topic": "hours", "millis": 100, "tokens": [30, 0, 0, 8]},
+    {"id": "case-07", "topic": "tickets", "millis": 102, "tokens": [30, 0, 0, 8]},
+    {"id": "case-08", "topic": "directions", "millis": 104, "tokens": [30, 0, 0, 8]},
+    {"id": "case-09", "topic": "exhibits", "millis": 106, "tokens": [30, 0, 0, 8]},
+    {"id": "case-10", "topic": "access", "millis": 108, "tokens": [30, 0, 0, 8]},
+    {"id": "case-11", "topic": "hours", "millis": 110, "tokens": [30, 0, 0, 8]},
+    {"id": "case-12", "topic": "tickets", "millis": 112, "tokens": [30, 0, 0, 8]},
+    {"id": "case-13", "topic": "directions", "millis": 114, "tokens": [30, 0, 0, 8]},
+    {"id": "case-14", "topic": "exhibits", "millis": 116, "tokens": [30, 0, 0, 8]},
+    {"id": "case-15", "topic": "access", "millis": 118, "tokens": [30, 0, 0, 8]},
+    {"id": "case-16", "topic": "hours", "millis": 120, "tokens": [30, 0, 0, 8]},
+    {"id": "case-17", "topic": "tickets", "millis": 122, "tokens": [30, 0, 0, 8]},
+    {"id": "case-18", "topic": "directions", "millis": 124, "tokens": [30, 0, 0, 8]},
+    {"id": "case-19", "topic": "exhibits", "millis": 126, "tokens": [30, 0, 0, 8]},
+    {"id": "case-20", "topic": "hours", "millis": 128, "tokens": [30, 0, 0, 8]}
+  ]
+}

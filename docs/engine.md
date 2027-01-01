@@ -260,10 +260,23 @@ logs before retrying. Restart the engine to finish removing old workers.
 
 ## Compare chat models
 
-Run `kturbine chat-value policy.json first.json second.json` offline.
-A single report checks whether a model qualifies. Use separate files for
-each model and a fixed set of fictional questions. Keep the answer key
-outside the agent. Verify the serving model and measurements at collection.
+From the repository root, use the [local build](../README.md#try-it-locally)
+to compare two fictional chat reports.
+
+```bash
+./kturbine chat-value testdata/chat-value/policy.json \
+  testdata/chat-value/model-a.json testdata/chat-value/model-b.json
+```
+
+Look for `"winner":"model-a"`. Model A answers all 20 cases correctly.
+Model B is faster and answers 19 correctly, but its `criticalMisses` is 1
+and its `eligible` is false. The figures illustrate the comparison with
+made-up measurements. The command runs offline.
+
+To compare your own trials, replace the three files with your policy and
+one report per model. A single report checks whether one model qualifies.
+Use a fixed set of fictional questions, keep the answer key outside the
+agent, and verify the serving model and measurements at collection.
 
 The policy has a versioned `suite` name, `cases` mapping 20 to 10000 unique
 case IDs to expected topics, `critical` listing topics that must always be

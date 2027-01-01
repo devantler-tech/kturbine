@@ -1,0 +1,32 @@
+{
+  "suite": "example-chat-v1",
+  "cases": {
+    "case-01": "hours",
+    "case-02": "tickets",
+    "case-03": "directions",
+    "case-04": "exhibits",
+    "case-05": "access",
+    "case-06": "hours",
+    "case-07": "tickets",
+    "case-08": "directions",
+    "case-09": "exhibits",
+    "case-10": "access",
+    "case-11": "hours",
+    "case-12": "tickets",
+    "case-13": "directions",
+    "case-14": "exhibits",
+    "case-15": "access",
+    "case-16": "hours",
+    "case-17": "tickets",
+    "case-18": "directions",
+    "case-19": "exhibits",
+    "case-20": "closure"
+  },
+  "critical": ["closure"],
+  "minCorrect": 19,
+  "maxP95Millis": 300,
+  "models": {
+    "model-a": [2, 1, 1, 4],
+    "model-b": [1, 1, 1, 2]
+  }
+}
