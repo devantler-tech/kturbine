@@ -48,6 +48,11 @@ KTurbine found no changes. The command leaves both files alone.
 the same source or make a shortlist for the model you use today.
 Run `./kturbine -h` to see the available commands.
 
+## Try a chat comparison
+
+With the same local build, [compare two sample chat reports](docs/engine.md#compare-chat-models).
+The example shows why a faster reply can miss the requirements for a chat task.
+
 ## See a task go through the checks
 
 With Git installed, run the local exercise from the same directory.
