@@ -21,6 +21,7 @@ RUN for f in LICENSE.md .claude/scripts/agent-claim.sh .claude/scripts/pr-body-c
 COPY LICENSE /licenses/kturbine
 COPY --from=build /usr/local/go/LICENSE /licenses/go
 COPY --from=build /kturbine /usr/local/bin/kturbine
+COPY testdata/before.json testdata/after.json /usr/local/share/kturbine/examples/
 WORKDIR /
 USER 65532:65532
 # The engine runs as a Job and ends by itself.

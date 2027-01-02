@@ -2,5 +2,9 @@
 .github
 **/*_test.go
 **/testdata
+!testdata
+testdata/*
+!testdata/before.json
+!testdata/after.json
 network
 docs
