@@ -28,8 +28,9 @@ for script in agent-claim.sh pr-body-contract.sh; do run bash -n "/scripts/$scri
 for terms in /licenses/kturbine /licenses/go /scripts/LICENSE.md; do run test -s "$terms"; done
 
 # Run the offline README example through the image's default entrypoint.
-changes="$(docker run "${run_flags[@]}" --mount "type=bind,source=$PWD/testdata,target=/examples,readonly" \
-	"$image" market-changes /examples/before.json /examples/after.json)"
+changes="$(docker run "${run_flags[@]}" "$image" market-changes \
+	/usr/local/share/kturbine/examples/before.json \
+	/usr/local/share/kturbine/examples/after.json)"
 docker run "${run_flags[@]}" -i --entrypoint jq "$image" -es '
 	length == 1 and (.[0] | length == 1) and
 	(.[0][0] | .changes == ["toolCalling"] and .before.toolCalling == true and .after.toolCalling == false)
@@ -42,6 +43,7 @@ docker run "${run_flags[@]}" -i --entrypoint jq "$image" -es '
 # shellcheck disable=SC2016 # the image's shell expands it
 own="$(run sh -c 'find /usr/local /scripts /licenses /home /root /opt /srv /tmp /src -type f 2>/dev/null | sort | tr "\n" " "' || true)"
 want='/licenses/go /licenses/kturbine /scripts/LICENSE.md /scripts/agent-claim.sh /scripts/markdown-structural-lines.awk /scripts/pr-body-contract.sh /scripts/pr-body-public-tlds.txt /scripts/scripts.sha256 /usr/local/bin/kturbine '
+want+='/usr/local/share/kturbine/examples/after.json /usr/local/share/kturbine/examples/before.json '
 [ "$own" = "$want" ] || {
 	echo "the image holds other files: $own" >&2
 	exit 1
