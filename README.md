@@ -27,16 +27,15 @@ go build -o kturbine .
 ./kturbine market-changes testdata/before.json testdata/after.json
 ```
 
-With Docker on Linux x86-64, you can run the same comparison from a release
-image. Run this from the source tree root. Docker pulls the image if needed.
-The comparison runs without network access and mounts the sample files
-read-only.
+With Docker on Linux x86-64, run the same comparison from any directory.
+Docker pulls the versioned image if needed. The comparison runs offline
+using the two fictional catalogs bundled with the image.
 
 ```bash
 docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
-  --mount "type=bind,source=$PWD/testdata,target=/examples,readonly" \
-  ghcr.io/devantler-tech/kturbine:2.31.1 \
-  market-changes /examples/before.json /examples/after.json
+  ghcr.io/devantler-tech/kturbine:2.32.0 \
+  market-changes /usr/local/share/kturbine/examples/before.json \
+  /usr/local/share/kturbine/examples/after.json
 ```
 
 Look for `"changes":["toolCalling"]`. In these fictional files the value for
